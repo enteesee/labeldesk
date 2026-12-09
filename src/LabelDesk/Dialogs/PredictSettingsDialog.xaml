@@ -1,0 +1,147 @@
+<Window x:Class="LabelDesk.Dialogs.PredictSettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cấu hình Predict &amp; Vùng suy luận"
+        Width="470" Height="490"
+        MinWidth="430" MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource AppBg}"
+        Foreground="{DynamicResource TextMain}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="12">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- Model info -->
+                <Border Background="{DynamicResource Panel}"
+                        BorderBrush="{DynamicResource LineSoft}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12"
+                        Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="THÔNG TIN MODEL" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+                        <TextBlock x:Name="ModelInfoText" Foreground="{DynamicResource TextMain}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Thresholds -->
+                <Border Background="{DynamicResource Panel}"
+                        BorderBrush="{DynamicResource LineSoft}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12"
+                        Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="48"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.ColumnSpan="3" Text="NGƯỠNG SUY LUẬN &amp; NMS"
+                                   Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+
+                        <TextBlock Grid.Row="1" Text="Confidence" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <Slider x:Name="ConfSlider" Grid.Row="1" Grid.Column="1" Minimum="0.05" Maximum="0.95" TickFrequency="0.05"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2"
+                                   Text="{Binding Value, ElementName=ConfSlider, StringFormat=0.00}"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                        <TextBlock Grid.Row="2" Text="IoU NMS" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <Slider x:Name="IouSlider" Grid.Row="2" Grid.Column="1" Minimum="0.10" Maximum="0.95" TickFrequency="0.05"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2"
+                                   Text="{Binding Value, ElementName=IouSlider, StringFormat=0.00}"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                        <CheckBox x:Name="AppendCheck"
+                                  Grid.Row="3" Grid.ColumnSpan="3"
+                                  Content="Giữ nhãn cũ khi predict (bỏ chọn để thay nhãn AI cũ)"
+                                  Margin="0,8,0,0"/>
+                    </Grid>
+                </Border>
+
+                <!-- Tile settings -->
+                <Border Background="{DynamicResource Panel}"
+                        BorderBrush="{DynamicResource LineSoft}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12"
+                        Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="30"/>
+                            <RowDefinition Height="28"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,8">
+                            <CheckBox x:Name="UseTileCheck" DockPanel.Dock="Right" Content="Bật chia ô"/>
+                            <TextBlock Text="CHIA Ô (TILE PREDICT)" Style="{StaticResource Caption}"/>
+                        </DockPanel>
+
+                        <TextBlock Grid.Row="1" Text="Kích thước ô (px)" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TileSizeInput" Grid.Row="1" Grid.Column="1" Height="26" Width="90" HorizontalAlignment="Left"/>
+
+                        <TextBlock Grid.Row="2" Text="Chồng lấn (Overlap)" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <Slider x:Name="OverlapSlider" Grid.Row="2" Grid.Column="1" Minimum="0.0" Maximum="0.5" TickFrequency="0.05"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2"
+                                   Text="{Binding Value, ElementName=OverlapSlider, StringFormat='{}{0:P0}'}"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+
+                <!-- Region settings -->
+                <Border Background="{DynamicResource Panel}"
+                        BorderBrush="{DynamicResource LineSoft}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <CheckBox x:Name="UseRegionCheck" DockPanel.Dock="Right" Content="Chỉ predict trong vùng"/>
+                            <TextBlock Text="VÙNG PREDICT (ROI)" Style="{StaticResource Caption}"/>
+                        </DockPanel>
+
+                        <TextBlock x:Name="RegionSummaryText"
+                                   Foreground="{DynamicResource Muted}"
+                                   Margin="0,0,0,8"/>
+
+                        <WrapPanel>
+                            <Button Content="Vẽ vùng trên ảnh" Click="DrawRegion_Click" Margin="0,0,8,0"/>
+                            <Button Content="Xóa vùng" Click="ClearRegion_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="BatchPredictButton" Content="Batch predict thư mục..."
+                                    Click="BatchPredict_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Hủy" MinWidth="74" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button Content="Lưu cấu hình" Style="{StaticResource Primary}" MinWidth="104" Click="Save_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

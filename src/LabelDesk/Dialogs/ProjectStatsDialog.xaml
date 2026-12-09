@@ -1,0 +1,126 @@
+<Window x:Class="LabelDesk.Dialogs.ProjectStatsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Thống kê Project"
+        Width="520" Height="480"
+        MinWidth="460" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize"
+        Background="{DynamicResource AppBg}"
+        Foreground="{DynamicResource TextMain}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="12">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="TỔNG QUAN PROJECT" Style="{StaticResource Caption}" Margin="0,0,0,10"/>
+
+        <!-- Summary KPI cards -->
+        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,12">
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="TỔNG ẢNH" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="TotalImagesText" Text="0" FontSize="20" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="ĐÃ XONG" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="CompletedPctText" Text="0%" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Green}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="TỔNG NHÃN" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="TotalLabelsText" Text="0" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Accent}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <StackPanel>
+                    <TextBlock Text="NHÃN ĐÃ DUYỆT" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="ReviewedPctText" Text="0%" FontSize="20" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- Secondary summary -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource LineSoft}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,9"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,6">
+                    <TextBlock x:Name="DetailSummaryText" Foreground="{DynamicResource TextSecondary}"/>
+                </DockPanel>
+                <ProgressBar x:Name="CompletedProgress" Height="6" Minimum="0" Maximum="100"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Per-class breakdown -->
+        <Grid Grid.Row="3">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="PHÂN BỐ NHÃN THEO LỚP (CLASS)" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+
+            <ListBox x:Name="ClassBreakdownList"
+                     Grid.Row="1"
+                     Style="{StaticResource ListChrome}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="75"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Width="10" Height="10" CornerRadius="3"
+                                    VerticalAlignment="Center"
+                                    Background="{Binding ColorHex, Converter={StaticResource ObjectBrush}}"/>
+
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                            <ProgressBar Grid.Column="2" Height="6" Minimum="0" Maximum="100"
+                                         Value="{Binding Percentage, Mode=OneWay}" VerticalAlignment="Center" Margin="8,0"/>
+
+                            <TextBlock Grid.Column="3"
+                                       Text="{Binding CountText}"
+                                       FontFamily="Cascadia Mono, Consolas"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
+        <Button Grid.Row="4" Content="Đóng" Style="{StaticResource Primary}"
+                HorizontalAlignment="Right" MinWidth="84" Margin="0,12,0,0"
+                Click="Close_Click"/>
+    </Grid>
+</Window>
