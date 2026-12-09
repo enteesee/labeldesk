@@ -1,0 +1,1715 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using LabelDesk.Models;
+using LabelDesk.Services;
+
+namespace LabelDesk;
+
+public class ImageSurface : FrameworkElement
+{
+    private enum DragMode
+    {
+        None,
+        Pan,
+        CreateRect,
+        CreateObb,
+        CreateRegion,
+        MoveAnnotations,
+        ResizeRect,
+        ResizeObb,
+        RotateObb,
+        DragVertex
+    }
+
+    private static readonly Typeface LabelTypeface =
+        new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+    private BitmapSource? _imageSource;
+    private IList<AnnotationItem> _annotations = new List<AnnotationItem>();
+    private readonly HashSet<string> _selectedIds = new();
+
+    private CanvasTool _activeTool = CanvasTool.Select;
+    private bool _showLabels = true;
+    private bool _showCrosshair = true;
+    private bool _snapToEdges = true;
+    private bool _showTileGrid;
+    private int _tileSize = 640;
+    private float _tileOverlap = 0.2f;
+    private bool _showPredictRegion = true;
+    private RegionBox? _predictRegion;
+    private bool _spaceHeld;
+
+    // Viewport transform: screen = image * Zoom + Offset
+    private double _zoom = 1.0;
+    private double _offsetX;
+    private double _offsetY;
+    private bool _hasFittedOnce;
+
+    // Cursor tracking
+    private Point _mouseScreenPos;
+    private bool _mouseInside;
+
+    // Interaction state
+    private DragMode _dragMode = DragMode.None;
+    private Point _dragStartScreen;
+    private Point _dragStartImg;
+    private double _panStartOffsetX;
+    private double _panStartOffsetY;
+
+    // Draft drawing state (Rect/OBB/Region/Polygon/Polyline)
+    private Point _draftCurrentImg;
+    private readonly List<ImagePoint> _draftPoints = new();
+
+    // Edit state
+    private AnnotationItem? _editingItem;
+    private int _activeHandleIndex = -1; // 0..7 for Rect/OBB corners+edges, or vertex index
+    private double _origX, _origY, _origW, _origH, _origAngle;
+    private readonly Dictionary<string, AnnotationItem> _moveSnapshots = new();
+    private bool _editRecorded;
+
+    public ImageSurface()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        SnapsToDevicePixels = true;
+    }
+
+    // =========================================================================
+    // EVENTS
+    // =========================================================================
+
+    public event Action? ViewportChanged;
+    public event Action<string>? PixelHudChanged;
+    public event Action<IReadOnlyCollection<string>>? SelectionChanged;
+    public event Action<AnnotationItem>? AnnotationCreated;
+    public event Action? AnnotationEditStarted;
+    public event Action? AnnotationModified;
+    public event Action<RegionBox>? PredictRegionChanged;
+    public event Action<AnnotationItem>? AnnotationDoubleClicked;
+
+    // =========================================================================
+    // PROPERTIES
+    // =========================================================================
+
+    public BitmapSource? ImageSource
+    {
+        get => _imageSource;
+        set
+        {
+            bool sizeChanged = _imageSource == null || value == null ||
+                               _imageSource.PixelWidth != value.PixelWidth ||
+                               _imageSource.PixelHeight != value.PixelHeight;
+            _imageSource = value;
+            if (value == null)
+            {
+                _hasFittedOnce = false;
+                CancelDraft();
+            }
+            else if (sizeChanged || !_hasFittedOnce)
+            {
+                FitToView();
+            }
+            InvalidateVisual();
+            UpdateHud();
+        }
+    }
+
+    public IList<AnnotationItem> Annotations
+    {
+        get => _annotations;
+        set
+        {
+            _annotations = value ?? new List<AnnotationItem>();
+            InvalidateVisual();
+        }
+    }
+
+    public IReadOnlyCollection<string> SelectedIds => _selectedIds;
+
+    public CanvasTool ActiveTool
+    {
+        get => _activeTool;
+        set
+        {
+            if (_activeTool != value)
+            {
+                CancelDraft();
+                _activeTool = value;
+                UpdateCursor();
+                InvalidateVisual();
+            }
+        }
+    }
+
+    public bool ShowLabels
+    {
+        get => _showLabels;
+        set { _showLabels = value; InvalidateVisual(); }
+    }
+
+    public bool ShowCrosshair
+    {
+        get => _showCrosshair;
+        set { _showCrosshair = value; InvalidateVisual(); }
+    }
+
+    public bool SnapToEdges
+    {
+        get => _snapToEdges;
+        set { _snapToEdges = value; }
+    }
+
+    public bool ShowTileGrid
+    {
+        get => _showTileGrid;
+        set { _showTileGrid = value; InvalidateVisual(); }
+    }
+
+    public int TileSize
+    {
+        get => _tileSize;
+        set { _tileSize = Math.Clamp(value, 128, 4096); InvalidateVisual(); }
+    }
+
+    public float TileOverlap
+    {
+        get => _tileOverlap;
+        set { _tileOverlap = Math.Clamp(value, 0f, 0.75f); InvalidateVisual(); }
+    }
+
+    public bool ShowPredictRegion
+    {
+        get => _showPredictRegion;
+        set { _showPredictRegion = value; InvalidateVisual(); }
+    }
+
+    public RegionBox? PredictRegion
+    {
+        get => _predictRegion;
+        set { _predictRegion = value; InvalidateVisual(); }
+    }
+
+    public bool HasActiveDraft => _draftPoints.Count > 0;
+
+    public double Zoom => _zoom;
+
+    public int ActiveClassId { get; set; }
+    public string ActiveClassName { get; set; } = "object";
+
+    // =========================================================================
+    // SELECTION & VIEWPORT PUBLIC METHODS
+    // =========================================================================
+
+    public void SetSelection(IEnumerable<string> ids, bool raiseEvent = false)
+    {
+        _selectedIds.Clear();
+        foreach (var id in ids)
+            _selectedIds.Add(id);
+        InvalidateVisual();
+        if (raiseEvent)
+            SelectionChanged?.Invoke(_selectedIds.ToList());
+    }
+
+    public void SetSpaceHeld(bool held)
+    {
+        if (_spaceHeld != held)
+        {
+            _spaceHeld = held;
+            UpdateCursor();
+        }
+    }
+
+    public void FitToView()
+    {
+        if (_imageSource == null || ActualWidth <= 4 || ActualHeight <= 4)
+        {
+            _hasFittedOnce = false;
+            return;
+        }
+
+        double margin = 28.0;
+        double availW = Math.Max(32, ActualWidth - margin * 2);
+        double availH = Math.Max(32, ActualHeight - margin * 2);
+
+        double zx = availW / _imageSource.PixelWidth;
+        double zy = availH / _imageSource.PixelHeight;
+        _zoom = Math.Clamp(Math.Min(zx, zy), 0.05, 40.0);
+
+        double imgW = _imageSource.PixelWidth * _zoom;
+        double imgH = _imageSource.PixelHeight * _zoom;
+        _offsetX = (ActualWidth - imgW) * 0.5;
+        _offsetY = (ActualHeight - imgH) * 0.5;
+        _hasFittedOnce = true;
+
+        ApplyScalingMode();
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
+    public void ActualPixels()
+    {
+        if (_imageSource == null || ActualWidth <= 4 || ActualHeight <= 4) return;
+        _zoom = 1.0;
+        _offsetX = (ActualWidth - _imageSource.PixelWidth) * 0.5;
+        _offsetY = (ActualHeight - _imageSource.PixelHeight) * 0.5;
+        _hasFittedOnce = true;
+        ApplyScalingMode();
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
+    public void ZoomToAnnotation(AnnotationItem item)
+    {
+        if (_imageSource == null || ActualWidth <= 4 || ActualHeight <= 4) return;
+
+        var (bx, by, bw, bh) = item.GetBoundingBox();
+        bw = Math.Max(bw, 24);
+        bh = Math.Max(bh, 24);
+
+        double pad = 2.2;
+        double zx = ActualWidth / (bw * pad);
+        double zy = ActualHeight / (bh * pad);
+        _zoom = Math.Clamp(Math.Min(zx, zy), 0.1, 20.0);
+
+        double cx = bx + bw * 0.5;
+        double cy = by + bh * 0.5;
+        _offsetX = ActualWidth * 0.5 - cx * _zoom;
+        _offsetY = ActualHeight * 0.5 - cy * _zoom;
+
+        ApplyScalingMode();
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
+    public void ZoomByFactor(double factor, Point? screenAnchor = null)
+    {
+        if (_imageSource == null) return;
+        Point anchor = screenAnchor ?? new Point(ActualWidth * 0.5, ActualHeight * 0.5);
+        double oldZoom = _zoom;
+        double newZoom = Math.Clamp(_zoom * factor, 0.05, 40.0);
+        if (Math.Abs(newZoom - oldZoom) < 1e-6) return;
+
+        double imgX = (anchor.X - _offsetX) / oldZoom;
+        double imgY = (anchor.Y - _offsetY) / oldZoom;
+
+        _zoom = newZoom;
+        _offsetX = anchor.X - imgX * _zoom;
+        _offsetY = anchor.Y - imgY * _zoom;
+
+        ApplyScalingMode();
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
+    public (bool NeedH, double HMax, double HVal, double HViewport,
+            bool NeedV, double VMax, double VVal, double VViewport) GetScrollMetrics()
+    {
+        if (_imageSource == null || ActualWidth <= 0 || ActualHeight <= 0)
+            return (false, 0, 0, 0, false, 0, 0, 0);
+
+        double imgW = _imageSource.PixelWidth * _zoom;
+        double imgH = _imageSource.PixelHeight * _zoom;
+
+        bool needH = imgW > ActualWidth + 1;
+        bool needV = imgH > ActualHeight + 1;
+
+        double hMax = Math.Max(0, imgW - ActualWidth);
+        double vMax = Math.Max(0, imgH - ActualHeight);
+
+        double hVal = Math.Clamp(-_offsetX, 0, hMax);
+        double vVal = Math.Clamp(-_offsetY, 0, vMax);
+
+        return (needH, hMax, hVal, ActualWidth, needV, vMax, vVal, ActualHeight);
+    }
+
+    public void SetScrollOffsets(double hVal, double vVal)
+    {
+        if (_imageSource == null) return;
+        double imgW = _imageSource.PixelWidth * _zoom;
+        double imgH = _imageSource.PixelHeight * _zoom;
+
+        if (imgW > ActualWidth + 1)
+            _offsetX = -hVal;
+        if (imgH > ActualHeight + 1)
+            _offsetY = -vVal;
+
+        InvalidateVisual();
+    }
+
+    public bool FinishPolygonOrLine()
+    {
+        if (_activeTool == CanvasTool.Polygon && _draftPoints.Count >= 3)
+        {
+            var ann = new AnnotationItem
+            {
+                ClassId = ActiveClassId,
+                ClassName = ActiveClassName,
+                Kind = AnnotationKind.Polygon,
+                Source = AnnotationSource.Manual,
+                Points = _draftPoints.Select(p => p.Clone()).ToList()
+            };
+            _draftPoints.Clear();
+            InvalidateVisual();
+            AnnotationCreated?.Invoke(ann);
+            return true;
+        }
+
+        if (_activeTool == CanvasTool.Line && _draftPoints.Count >= 2)
+        {
+            var ann = new AnnotationItem
+            {
+                ClassId = ActiveClassId,
+                ClassName = ActiveClassName,
+                Kind = AnnotationKind.Polyline,
+                Source = AnnotationSource.Manual,
+                Points = _draftPoints.Select(p => p.Clone()).ToList()
+            };
+            _draftPoints.Clear();
+            InvalidateVisual();
+            AnnotationCreated?.Invoke(ann);
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool PopLastDraftVertex()
+    {
+        if (_draftPoints.Count == 0) return false;
+        _draftPoints.RemoveAt(_draftPoints.Count - 1);
+        InvalidateVisual();
+        return true;
+    }
+
+    public void CancelDraft()
+    {
+        if (_draftPoints.Count > 0 || _dragMode is DragMode.CreateRect or DragMode.CreateObb or DragMode.CreateRegion)
+        {
+            _draftPoints.Clear();
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            _dragMode = DragMode.None;
+            InvalidateVisual();
+        }
+    }
+
+    // =========================================================================
+    // COORDINATE TRANSFORMS
+    // =========================================================================
+
+    private Point ScreenToImage(Point s) => new((s.X - _offsetX) / _zoom, (s.Y - _offsetY) / _zoom);
+    private Point ImageToScreen(double ix, double iy) => new(ix * _zoom + _offsetX, iy * _zoom + _offsetY);
+    private Point ImageToScreen(ImagePoint p) => new(p.X * _zoom + _offsetX, p.Y * _zoom + _offsetY);
+
+    private Point ClampAndSnapImagePoint(Point p)
+    {
+        if (_imageSource == null) return p;
+        double snapThresh = 8.0 / _zoom;
+        double x = GeometryHelper.SnapToImageEdge(p.X, _imageSource.PixelWidth, snapThresh, _snapToEdges);
+        double y = GeometryHelper.SnapToImageEdge(p.Y, _imageSource.PixelHeight, snapThresh, _snapToEdges);
+        return new Point(x, y);
+    }
+
+    private void ApplyScalingMode()
+    {
+        RenderOptions.SetBitmapScalingMode(
+            this,
+            _zoom >= 4.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        if (_imageSource != null && !_hasFittedOnce)
+        {
+            FitToView();
+        }
+        else if (_imageSource != null)
+        {
+            ViewportChanged?.Invoke();
+        }
+    }
+
+    // =========================================================================
+    // MOUSE INTERACTION
+    // =========================================================================
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (_imageSource == null) return;
+
+        double factor = e.Delta > 0 ? 1.18 : (1.0 / 1.18);
+        ZoomByFactor(factor, e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _mouseInside = true;
+        _mouseScreenPos = e.GetPosition(this);
+        UpdateCursor();
+        UpdateHud();
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _mouseInside = false;
+        UpdateHud();
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Focus();
+        if (_imageSource == null) return;
+
+        Point pos = e.GetPosition(this);
+        _mouseScreenPos = pos;
+
+        // Middle mouse button or Space+Left or Pan tool -> Pan
+        if (e.ChangedButton == MouseButton.Middle ||
+            (e.ChangedButton == MouseButton.Left && (_spaceHeld || _activeTool == CanvasTool.Pan)))
+        {
+            _dragMode = DragMode.Pan;
+            _dragStartScreen = pos;
+            _panStartOffsetX = _offsetX;
+            _panStartOffsetY = _offsetY;
+            CaptureMouse();
+            Cursor = Cursors.ScrollAll;
+            e.Handled = true;
+            return;
+        }
+
+        // Right-click in Polygon/Line finishes draft or removes vertex in Select mode
+        if (e.ChangedButton == MouseButton.Right)
+        {
+            if (_activeTool is CanvasTool.Polygon or CanvasTool.Line && _draftPoints.Count > 0)
+            {
+                if (!FinishPolygonOrLine())
+                    CancelDraft();
+                e.Handled = true;
+                return;
+            }
+
+            if (_activeTool == CanvasTool.Select)
+            {
+                if (TryDeleteVertexAt(pos))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (e.ChangedButton != MouseButton.Left) return;
+
+        Point imgPos = ScreenToImage(pos);
+        Point clampedImg = ClampAndSnapImagePoint(imgPos);
+
+        // Double click handling
+        if (e.ClickCount == 2)
+        {
+            if (_activeTool is CanvasTool.Polygon or CanvasTool.Line)
+            {
+                FinishPolygonOrLine();
+                e.Handled = true;
+                return;
+            }
+
+            if (_activeTool == CanvasTool.Select)
+            {
+                if (TryInsertVertexOnSelectedEdge(pos))
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                var hitAnn = HitTestAnnotation(imgPos);
+                if (hitAnn != null)
+                {
+                    AnnotationDoubleClicked?.Invoke(hitAnn);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
+        switch (_activeTool)
+        {
+            case CanvasTool.Rect:
+                _dragMode = DragMode.CreateRect;
+                _dragStartImg = clampedImg;
+                _draftCurrentImg = clampedImg;
+                CaptureMouse();
+                break;
+
+            case CanvasTool.Obb:
+                _dragMode = DragMode.CreateObb;
+                _dragStartImg = clampedImg;
+                _draftCurrentImg = clampedImg;
+                CaptureMouse();
+                break;
+
+            case CanvasTool.Region:
+                _dragMode = DragMode.CreateRegion;
+                _dragStartImg = clampedImg;
+                _draftCurrentImg = clampedImg;
+                CaptureMouse();
+                break;
+
+            case CanvasTool.Polygon:
+                if (_draftPoints.Count >= 3)
+                {
+                    Point firstScreen = ImageToScreen(_draftPoints[0]);
+                    if ((firstScreen - pos).Length <= 11.0)
+                    {
+                        FinishPolygonOrLine();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                _draftPoints.Add(new ImagePoint(clampedImg.X, clampedImg.Y));
+                InvalidateVisual();
+                break;
+
+            case CanvasTool.Line:
+                _draftPoints.Add(new ImagePoint(clampedImg.X, clampedImg.Y));
+                InvalidateVisual();
+                break;
+
+            case CanvasTool.Point:
+            {
+                var ann = new AnnotationItem
+                {
+                    ClassId = ActiveClassId,
+                    ClassName = ActiveClassName,
+                    Kind = AnnotationKind.Point,
+                    Source = AnnotationSource.Manual,
+                    Points = new List<ImagePoint> { new(clampedImg.X, clampedImg.Y) }
+                };
+                AnnotationCreated?.Invoke(ann);
+                break;
+            }
+
+            case CanvasTool.Select:
+                HandleSelectMouseDown(pos, imgPos);
+                break;
+        }
+
+        e.Handled = true;
+    }
+
+    private void HandleSelectMouseDown(Point screenPos, Point imgPos)
+    {
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+
+        // 1. Check handles on currently selected items first
+        if (_selectedIds.Count == 1)
+        {
+            var sel = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+            if (sel != null)
+            {
+                if (TryBeginHandleDrag(sel, screenPos, imgPos))
+                    return;
+            }
+        }
+
+        // 2. Hit test annotation bodies
+        var hit = HitTestAnnotation(imgPos);
+        if (hit != null)
+        {
+            if (ctrl)
+            {
+                if (!_selectedIds.Remove(hit.Id))
+                    _selectedIds.Add(hit.Id);
+                SelectionChanged?.Invoke(_selectedIds.ToList());
+                InvalidateVisual();
+                return;
+            }
+
+            if (!_selectedIds.Contains(hit.Id))
+            {
+                _selectedIds.Clear();
+                _selectedIds.Add(hit.Id);
+                SelectionChanged?.Invoke(_selectedIds.ToList());
+            }
+
+            // Begin moving all selected annotations
+            _dragMode = DragMode.MoveAnnotations;
+            _dragStartImg = imgPos;
+            _editRecorded = false;
+            _moveSnapshots.Clear();
+            foreach (var ann in _annotations.Where(a => _selectedIds.Contains(a.Id)))
+                _moveSnapshots[ann.Id] = ann.Clone();
+
+            CaptureMouse();
+            InvalidateVisual();
+        }
+        else
+        {
+            if (!ctrl && _selectedIds.Count > 0)
+            {
+                _selectedIds.Clear();
+                SelectionChanged?.Invoke(_selectedIds.ToList());
+                InvalidateVisual();
+            }
+        }
+    }
+
+    private bool TryBeginHandleDrag(AnnotationItem item, Point screenPos, Point imgPos)
+    {
+        const double hitR = 9.0;
+
+        if (item.Kind == AnnotationKind.Rect)
+        {
+            var handles = GetRectHandles(item);
+            for (int i = 0; i < handles.Length; i++)
+            {
+                if ((ImageToScreen(handles[i].X, handles[i].Y) - screenPos).Length <= hitR)
+                {
+                    _dragMode = DragMode.ResizeRect;
+                    _editingItem = item;
+                    _activeHandleIndex = i;
+                    _origX = item.X;
+                    _origY = item.Y;
+                    _origW = item.Width;
+                    _origH = item.Height;
+                    _dragStartImg = imgPos;
+                    _editRecorded = false;
+                    CaptureMouse();
+                    return true;
+                }
+            }
+        }
+        else if (item.Kind == AnnotationKind.Obb)
+        {
+            // Rotation handle first
+            Point rotScreen = ImageToScreen(GetObbRotateHandle(item));
+            if ((rotScreen - screenPos).Length <= hitR + 2)
+            {
+                _dragMode = DragMode.RotateObb;
+                _editingItem = item;
+                _origAngle = item.AngleDeg;
+                _dragStartImg = imgPos;
+                _editRecorded = false;
+                CaptureMouse();
+                return true;
+            }
+
+            // 8 OBB handles (4 corners + 4 midpoints)
+            var handles = GetObbHandles(item);
+            for (int i = 0; i < handles.Length; i++)
+            {
+                if ((ImageToScreen(handles[i].X, handles[i].Y) - screenPos).Length <= hitR)
+                {
+                    _dragMode = DragMode.ResizeObb;
+                    _editingItem = item;
+                    _activeHandleIndex = i;
+                    _origX = item.X;
+                    _origY = item.Y;
+                    _origW = item.Width;
+                    _origH = item.Height;
+                    _origAngle = item.AngleDeg;
+                    _dragStartImg = imgPos;
+                    _editRecorded = false;
+                    CaptureMouse();
+                    return true;
+                }
+            }
+        }
+        else if (item.Kind is AnnotationKind.Polygon or AnnotationKind.Polyline or AnnotationKind.Point)
+        {
+            for (int i = 0; i < item.Points.Count; i++)
+            {
+                if ((ImageToScreen(item.Points[i]) - screenPos).Length <= hitR)
+                {
+                    _dragMode = DragMode.DragVertex;
+                    _editingItem = item;
+                    _activeHandleIndex = i;
+                    _dragStartImg = imgPos;
+                    _editRecorded = false;
+                    CaptureMouse();
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryInsertVertexOnSelectedEdge(Point screenPos)
+    {
+        if (_selectedIds.Count != 1) return false;
+        var item = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+        if (item == null || item.Kind is not (AnnotationKind.Polygon or AnnotationKind.Polyline))
+            return false;
+
+        int count = item.Points.Count;
+        int segCount = item.Kind == AnnotationKind.Polygon ? count : count - 1;
+        double bestDist = 8.0;
+        int insertAt = -1;
+
+        for (int i = 0; i < segCount; i++)
+        {
+            Point a = ImageToScreen(item.Points[i]);
+            Point b = ImageToScreen(item.Points[(i + 1) % count]);
+            double d = GeometryHelper.DistancePointToSegment(screenPos.X, screenPos.Y, a.X, a.Y, b.X, b.Y);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                insertAt = i + 1;
+            }
+        }
+
+        if (insertAt >= 0)
+        {
+            Point imgPt = ClampAndSnapImagePoint(ScreenToImage(screenPos));
+            AnnotationEditStarted?.Invoke();
+            item.Points.Insert(insertAt, new ImagePoint(imgPt.X, imgPt.Y));
+            item.NotifyVisualChanged();
+            AnnotationModified?.Invoke();
+            InvalidateVisual();
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryDeleteVertexAt(Point screenPos)
+    {
+        if (_selectedIds.Count != 1) return false;
+        var item = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+        if (item == null) return false;
+
+        int minPts = item.Kind == AnnotationKind.Polygon ? 3 :
+                     item.Kind == AnnotationKind.Polyline ? 2 : int.MaxValue;
+        if (item.Points.Count <= minPts) return false;
+
+        for (int i = 0; i < item.Points.Count; i++)
+        {
+            if ((ImageToScreen(item.Points[i]) - screenPos).Length <= 9.0)
+            {
+                AnnotationEditStarted?.Invoke();
+                item.Points.RemoveAt(i);
+                item.NotifyVisualChanged();
+                AnnotationModified?.Invoke();
+                InvalidateVisual();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Point pos = e.GetPosition(this);
+        _mouseScreenPos = pos;
+
+        if (_imageSource == null)
+        {
+            UpdateHud();
+            return;
+        }
+
+        Point imgPos = ScreenToImage(pos);
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
+        switch (_dragMode)
+        {
+            case DragMode.Pan:
+                _offsetX = _panStartOffsetX + (pos.X - _dragStartScreen.X);
+                _offsetY = _panStartOffsetY + (pos.Y - _dragStartScreen.Y);
+                ViewportChanged?.Invoke();
+                InvalidateVisual();
+                break;
+
+            case DragMode.CreateRect:
+            case DragMode.CreateObb:
+            case DragMode.CreateRegion:
+                _draftCurrentImg = ClampAndSnapImagePoint(imgPos);
+                if (shift)
+                {
+                    double dx = _draftCurrentImg.X - _dragStartImg.X;
+                    double dy = _draftCurrentImg.Y - _dragStartImg.Y;
+                    double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                    _draftCurrentImg = new Point(
+                        Math.Clamp(_dragStartImg.X + Math.Sign(dx == 0 ? 1 : dx) * side, 0, _imageSource.PixelWidth),
+                        Math.Clamp(_dragStartImg.Y + Math.Sign(dy == 0 ? 1 : dy) * side, 0, _imageSource.PixelHeight));
+                }
+                InvalidateVisual();
+                break;
+
+            case DragMode.MoveAnnotations:
+            {
+                double dx = imgPos.X - _dragStartImg.X;
+                double dy = imgPos.Y - _dragStartImg.Y;
+                if (!_editRecorded && (Math.Abs(dx) > 0.3 || Math.Abs(dy) > 0.3))
+                {
+                    AnnotationEditStarted?.Invoke();
+                    _editRecorded = true;
+                }
+                foreach (var ann in _annotations.Where(a => _selectedIds.Contains(a.Id)))
+                {
+                    if (!_moveSnapshots.TryGetValue(ann.Id, out var snap)) continue;
+                    var moved = snap.Clone();
+                    moved.Translate(dx, dy, _imageSource.PixelWidth, _imageSource.PixelHeight);
+                    ann.X = moved.X;
+                    ann.Y = moved.Y;
+                    ann.Points = moved.Points;
+                }
+                InvalidateVisual();
+                break;
+            }
+
+            case DragMode.ResizeRect:
+                if (_editingItem != null)
+                {
+                    EnsureEditRecorded();
+                    ApplyRectResize(_editingItem, imgPos, shift);
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.ResizeObb:
+                if (_editingItem != null)
+                {
+                    EnsureEditRecorded();
+                    ApplyObbResize(_editingItem, imgPos, shift);
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.RotateObb:
+                if (_editingItem != null)
+                {
+                    EnsureEditRecorded();
+                    double angleRad = Math.Atan2(imgPos.Y - _editingItem.Y, imgPos.X - _editingItem.X);
+                    double deg = angleRad * 180.0 / Math.PI + 90.0; // handle sits at -90 deg (top)
+                    if (shift)
+                        deg = Math.Round(deg / 15.0) * 15.0;
+                    _editingItem.AngleDeg = GeometryHelper.NormalizeAngle(deg);
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.DragVertex:
+                if (_editingItem != null && _activeHandleIndex >= 0 && _activeHandleIndex < _editingItem.Points.Count)
+                {
+                    EnsureEditRecorded();
+                    Point p = ClampAndSnapImagePoint(imgPos);
+                    _editingItem.Points[_activeHandleIndex].X = p.X;
+                    _editingItem.Points[_activeHandleIndex].Y = p.Y;
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.None:
+                UpdateCursor();
+                if (_showCrosshair || _draftPoints.Count > 0)
+                    InvalidateVisual();
+                break;
+        }
+
+        UpdateHud();
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+
+        if (_dragMode == DragMode.None) return;
+
+        var finishedMode = _dragMode;
+        _dragMode = DragMode.None;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+
+        switch (finishedMode)
+        {
+            case DragMode.CreateRect:
+            {
+                double x1 = Math.Min(_dragStartImg.X, _draftCurrentImg.X);
+                double y1 = Math.Min(_dragStartImg.Y, _draftCurrentImg.Y);
+                double w = Math.Abs(_draftCurrentImg.X - _dragStartImg.X);
+                double h = Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y);
+                if (w >= 3 && h >= 3)
+                {
+                    var ann = new AnnotationItem
+                    {
+                        ClassId = ActiveClassId,
+                        ClassName = ActiveClassName,
+                        Kind = AnnotationKind.Rect,
+                        Source = AnnotationSource.Manual,
+                        X = x1,
+                        Y = y1,
+                        Width = w,
+                        Height = h
+                    };
+                    AnnotationCreated?.Invoke(ann);
+                }
+                break;
+            }
+
+            case DragMode.CreateObb:
+            {
+                double x1 = Math.Min(_dragStartImg.X, _draftCurrentImg.X);
+                double y1 = Math.Min(_dragStartImg.Y, _draftCurrentImg.Y);
+                double w = Math.Abs(_draftCurrentImg.X - _dragStartImg.X);
+                double h = Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y);
+                if (w >= 4 && h >= 4)
+                {
+                    var ann = new AnnotationItem
+                    {
+                        ClassId = ActiveClassId,
+                        ClassName = ActiveClassName,
+                        Kind = AnnotationKind.Obb,
+                        Source = AnnotationSource.Manual,
+                        X = x1 + w * 0.5,
+                        Y = y1 + h * 0.5,
+                        Width = w,
+                        Height = h,
+                        AngleDeg = 0
+                    };
+                    AnnotationCreated?.Invoke(ann);
+                }
+                break;
+            }
+
+            case DragMode.CreateRegion:
+            {
+                double x1 = Math.Min(_dragStartImg.X, _draftCurrentImg.X);
+                double y1 = Math.Min(_dragStartImg.Y, _draftCurrentImg.Y);
+                double w = Math.Abs(_draftCurrentImg.X - _dragStartImg.X);
+                double h = Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y);
+                if (w >= 8 && h >= 8)
+                {
+                    _predictRegion = new RegionBox { X = x1, Y = y1, Width = w, Height = h };
+                    PredictRegionChanged?.Invoke(_predictRegion.Clone());
+                }
+                break;
+            }
+
+            case DragMode.MoveAnnotations:
+            case DragMode.ResizeRect:
+            case DragMode.ResizeObb:
+            case DragMode.RotateObb:
+            case DragMode.DragVertex:
+                if (_editRecorded)
+                    AnnotationModified?.Invoke();
+                break;
+        }
+
+        _editingItem = null;
+        _activeHandleIndex = -1;
+        _moveSnapshots.Clear();
+        _editRecorded = false;
+        UpdateCursor();
+        InvalidateVisual();
+        UpdateHud();
+    }
+
+    private void EnsureEditRecorded()
+    {
+        if (!_editRecorded)
+        {
+            AnnotationEditStarted?.Invoke();
+            _editRecorded = true;
+        }
+    }
+
+    private void ApplyRectResize(AnnotationItem item, Point imgPos, bool lockAspect)
+    {
+        if (_imageSource == null) return;
+        Point snapped = ClampAndSnapImagePoint(imgPos);
+
+        double left = _origX;
+        double top = _origY;
+        double right = _origX + _origW;
+        double bottom = _origY + _origH;
+        double aspect = _origH > 1e-6 ? _origW / _origH : 1.0;
+
+        // Handles: 0:TL, 1:T, 2:TR, 3:R, 4:BR, 5:B, 6:BL, 7:L
+        switch (_activeHandleIndex)
+        {
+            case 0: left = snapped.X; top = snapped.Y; break;
+            case 1: top = snapped.Y; break;
+            case 2: right = snapped.X; top = snapped.Y; break;
+            case 3: right = snapped.X; break;
+            case 4: right = snapped.X; bottom = snapped.Y; break;
+            case 5: bottom = snapped.Y; break;
+            case 6: left = snapped.X; bottom = snapped.Y; break;
+            case 7: left = snapped.X; break;
+        }
+
+        if (lockAspect && _activeHandleIndex is 0 or 2 or 4 or 6)
+        {
+            double nw = Math.Max(4, Math.Abs(right - left));
+            double nh = Math.Max(4, Math.Abs(bottom - top));
+            if (nw / nh > aspect)
+                nh = nw / aspect;
+            else
+                nw = nh * aspect;
+
+            if (_activeHandleIndex == 0) { left = right - nw; top = bottom - nh; }
+            else if (_activeHandleIndex == 2) { right = left + nw; top = bottom - nh; }
+            else if (_activeHandleIndex == 4) { right = left + nw; bottom = top + nh; }
+            else if (_activeHandleIndex == 6) { left = right - nw; bottom = top + nh; }
+        }
+
+        double nx1 = Math.Clamp(Math.Min(left, right), 0, _imageSource.PixelWidth);
+        double ny1 = Math.Clamp(Math.Min(top, bottom), 0, _imageSource.PixelHeight);
+        double nx2 = Math.Clamp(Math.Max(left, right), 0, _imageSource.PixelWidth);
+        double ny2 = Math.Clamp(Math.Max(top, bottom), 0, _imageSource.PixelHeight);
+
+        if (nx2 - nx1 >= 3 && ny2 - ny1 >= 3)
+        {
+            item.X = nx1;
+            item.Y = ny1;
+            item.Width = nx2 - nx1;
+            item.Height = ny2 - ny1;
+        }
+    }
+
+    private void ApplyObbResize(AnnotationItem item, Point imgPos, bool lockAspect)
+    {
+        var origItem = new AnnotationItem
+        {
+            Kind = AnnotationKind.Obb,
+            X = _origX,
+            Y = _origY,
+            Width = _origW,
+            Height = _origH,
+            AngleDeg = _origAngle
+        };
+
+        var (lx, ly) = GeometryHelper.WorldToObbLocal(imgPos.X, imgPos.Y, origItem);
+        double left = -_origW * 0.5;
+        double right = _origW * 0.5;
+        double top = -_origH * 0.5;
+        double bottom = _origH * 0.5;
+        double aspect = _origH > 1e-6 ? _origW / _origH : 1.0;
+
+        switch (_activeHandleIndex)
+        {
+            case 0: left = lx; top = ly; break;
+            case 1: top = ly; break;
+            case 2: right = lx; top = ly; break;
+            case 3: right = lx; break;
+            case 4: right = lx; bottom = ly; break;
+            case 5: bottom = ly; break;
+            case 6: left = lx; bottom = ly; break;
+            case 7: left = lx; break;
+        }
+
+        double nw = Math.Max(4, right - left);
+        double nh = Math.Max(4, bottom - top);
+
+        if (lockAspect && _activeHandleIndex is 0 or 2 or 4 or 6)
+        {
+            if (nw / nh > aspect) nh = nw / aspect;
+            else nw = nh * aspect;
+
+            if (_activeHandleIndex == 0) { left = right - nw; top = bottom - nh; }
+            else if (_activeHandleIndex == 2) { right = left + nw; top = bottom - nh; }
+            else if (_activeHandleIndex == 4) { right = left + nw; bottom = top + nh; }
+            else if (_activeHandleIndex == 6) { left = right - nw; bottom = top + nh; }
+        }
+
+        if (right - left >= 4 && bottom - top >= 4)
+        {
+            double lcx = (left + right) * 0.5;
+            double lcy = (top + bottom) * 0.5;
+            var (wcx, wcy) = GeometryHelper.ObbLocalToWorld(lcx, lcy, origItem);
+            item.X = wcx;
+            item.Y = wcy;
+            item.Width = right - left;
+            item.Height = bottom - top;
+        }
+    }
+
+    private AnnotationItem? HitTestAnnotation(Point imgPos)
+    {
+        double tol = 8.0 / _zoom;
+        AnnotationItem? best = null;
+        double bestArea = double.MaxValue;
+
+        foreach (var ann in _annotations)
+        {
+            bool hit = false;
+            double area = double.MaxValue;
+
+            switch (ann.Kind)
+            {
+                case AnnotationKind.Rect:
+                    if (imgPos.X >= ann.X - tol && imgPos.X <= ann.X + ann.Width + tol &&
+                        imgPos.Y >= ann.Y - tol && imgPos.Y <= ann.Y + ann.Height + tol)
+                    {
+                        hit = true;
+                        area = ann.Width * ann.Height;
+                    }
+                    break;
+
+                case AnnotationKind.Obb:
+                    if (GeometryHelper.PointInObb(imgPos.X, imgPos.Y, ann, tol))
+                    {
+                        hit = true;
+                        area = ann.Width * ann.Height;
+                    }
+                    break;
+
+                case AnnotationKind.Polygon:
+                    if (GeometryHelper.PointInPolygon(imgPos.X, imgPos.Y, ann.Points) ||
+                        IsNearPolyline(imgPos, ann.Points, closed: true, tol))
+                    {
+                        hit = true;
+                        area = GeometryHelper.PolygonArea(ann.Points);
+                    }
+                    break;
+
+                case AnnotationKind.Polyline:
+                    if (IsNearPolyline(imgPos, ann.Points, closed: false, tol))
+                    {
+                        hit = true;
+                        area = 100.0;
+                    }
+                    break;
+
+                case AnnotationKind.Point:
+                    if (ann.Points.Count > 0 &&
+                        double.Hypot(imgPos.X - ann.Points[0].X, imgPos.Y - ann.Points[0].Y) <= tol * 1.4)
+                    {
+                        hit = true;
+                        area = 1.0;
+                    }
+                    break;
+            }
+
+            if (hit && area <= bestArea)
+            {
+                bestArea = area;
+                best = ann;
+            }
+        }
+
+        return best;
+    }
+
+    private static bool IsNearPolyline(Point p, IReadOnlyList<ImagePoint> pts, bool closed, double tol)
+    {
+        if (pts.Count < 2) return false;
+        int segs = closed ? pts.Count : pts.Count - 1;
+        for (int i = 0; i < segs; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            if (GeometryHelper.DistancePointToSegment(p.X, p.Y, a.X, a.Y, b.X, b.Y) <= tol)
+                return true;
+        }
+        return false;
+    }
+
+    private void UpdateCursor()
+    {
+        if (_dragMode == DragMode.Pan || _spaceHeld || _activeTool == CanvasTool.Pan)
+        {
+            Cursor = Cursors.Hand;
+            return;
+        }
+
+        if (_activeTool is CanvasTool.Rect or CanvasTool.Obb or CanvasTool.Polygon or CanvasTool.Line or CanvasTool.Point or CanvasTool.Region)
+        {
+            Cursor = Cursors.Cross;
+            return;
+        }
+
+        // Select tool: show resize cursor when hovering handle
+        if (_selectedIds.Count == 1 && _imageSource != null)
+        {
+            var sel = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+            if (sel != null && sel.Kind == AnnotationKind.Rect)
+            {
+                var handles = GetRectHandles(sel);
+                for (int i = 0; i < handles.Length; i++)
+                {
+                    if ((ImageToScreen(handles[i].X, handles[i].Y) - _mouseScreenPos).Length <= 9.0)
+                    {
+                        Cursor = i switch
+                        {
+                            0 or 4 => Cursors.SizeNWSE,
+                            2 or 6 => Cursors.SizeNESW,
+                            1 or 5 => Cursors.SizeNS,
+                            3 or 7 => Cursors.SizeWE,
+                            _ => Cursors.Arrow
+                        };
+                        return;
+                    }
+                }
+            }
+            else if (sel != null && sel.Kind == AnnotationKind.Obb)
+            {
+                if ((ImageToScreen(GetObbRotateHandle(sel)) - _mouseScreenPos).Length <= 11.0)
+                {
+                    Cursor = Cursors.Hand;
+                    return;
+                }
+            }
+        }
+
+        Cursor = Cursors.Arrow;
+    }
+
+    private void UpdateHud()
+    {
+        if (_imageSource == null)
+        {
+            PixelHudChanged?.Invoke("W —   H —   X —   Y —");
+            return;
+        }
+
+        int w = _imageSource.PixelWidth;
+        int h = _imageSource.PixelHeight;
+
+        if (!_mouseInside)
+        {
+            PixelHudChanged?.Invoke($"W {w}   H {h}   X —   Y —");
+            return;
+        }
+
+        Point img = ScreenToImage(_mouseScreenPos);
+        int ix = (int)Math.Floor(img.X);
+        int iy = (int)Math.Floor(img.Y);
+
+        if (_dragMode is DragMode.CreateRect or DragMode.CreateObb or DragMode.CreateRegion)
+        {
+            int bw = (int)Math.Round(Math.Abs(_draftCurrentImg.X - _dragStartImg.X));
+            int bh = (int)Math.Round(Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y));
+            PixelHudChanged?.Invoke($"W {w}   H {h}   X {ix}   Y {iy}   [ {bw} × {bh} ]");
+            return;
+        }
+
+        PixelHudChanged?.Invoke($"W {w}   H {h}   X {ix}   Y {iy}");
+    }
+
+    // =========================================================================
+    // HANDLE GEOMETRY HELPERS
+    // =========================================================================
+
+    private static Point[] GetRectHandles(AnnotationItem r)
+    {
+        double x1 = r.X, y1 = r.Y, x2 = r.X + r.Width, y2 = r.Y + r.Height;
+        double mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+        return new[]
+        {
+            new Point(x1, y1), new Point(mx, y1), new Point(x2, y1), new Point(x2, my),
+            new Point(x2, y2), new Point(mx, y2), new Point(x1, y2), new Point(x1, my)
+        };
+    }
+
+    private static Point[] GetObbHandles(AnnotationItem obb)
+    {
+        double hw = obb.Width * 0.5;
+        double hh = obb.Height * 0.5;
+        (double lx, double ly)[] local =
+        {
+            (-hw, -hh), (0, -hh), (hw, -hh), (hw, 0),
+            (hw, hh), (0, hh), (-hw, hh), (-hw, 0)
+        };
+
+        var pts = new Point[8];
+        for (int i = 0; i < 8; i++)
+        {
+            var (wx, wy) = GeometryHelper.ObbLocalToWorld(local[i].lx, local[i].ly, obb);
+            pts[i] = new Point(wx, wy);
+        }
+        return pts;
+    }
+
+    private ImagePoint GetObbRotateHandle(AnnotationItem obb)
+    {
+        double handleOffset = obb.Height * 0.5 + 24.0 / _zoom;
+        var (wx, wy) = GeometryHelper.ObbLocalToWorld(0, -handleOffset, obb);
+        return new ImagePoint(wx, wy);
+    }
+
+    // =========================================================================
+    // RENDERING
+    // =========================================================================
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+
+        // Transparent hit-test surface
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
+
+        if (_imageSource == null)
+            return;
+
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+        // Draw image
+        var imgRect = new Rect(_offsetX, _offsetY, _imageSource.PixelWidth * _zoom, _imageSource.PixelHeight * _zoom);
+        dc.DrawImage(_imageSource, imgRect);
+
+        // Crisp subtle frame around image
+        var framePen = new Pen(new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)), 1.0);
+        dc.DrawRectangle(null, framePen, imgRect);
+
+        // Tile preview grid overlay
+        if (_showTileGrid)
+            DrawTileGridOverlay(dc);
+
+        // Predict region overlay
+        if (_showPredictRegion && _predictRegion != null && _predictRegion.IsValid)
+            DrawPredictRegion(dc, _predictRegion, dpi);
+
+        // Draw all annotations (unselected first, selected on top)
+        foreach (var ann in _annotations)
+        {
+            if (!_selectedIds.Contains(ann.Id))
+                DrawAnnotation(dc, ann, isSelected: false, dpi);
+        }
+        foreach (var ann in _annotations)
+        {
+            if (_selectedIds.Contains(ann.Id))
+                DrawAnnotation(dc, ann, isSelected: true, dpi);
+        }
+
+        // Draw active creation drafts
+        DrawDrafts(dc, dpi);
+
+        // Crosshair
+        if (_showCrosshair && _mouseInside && _dragMode != DragMode.Pan && _activeTool != CanvasTool.Pan)
+            DrawCrosshair(dc);
+    }
+
+    private void DrawAnnotation(DrawingContext dc, AnnotationItem ann, bool isSelected, double dpi)
+    {
+        Color baseColor = PaletteService.GetColorForClass(ann.ClassId);
+        byte fillAlpha = isSelected ? (byte)64 : (byte)32;
+        var fillBrush = new SolidColorBrush(Color.FromArgb(fillAlpha, baseColor.R, baseColor.G, baseColor.B));
+        var strokeBrush = new SolidColorBrush(baseColor);
+        double strokeThick = isSelected ? 2.4 : 1.7;
+
+        var strokePen = new Pen(strokeBrush, strokeThick)
+        {
+            LineJoin = PenLineJoin.Round,
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        if (ann.Source == AnnotationSource.Predicted && !ann.Reviewed)
+        {
+            strokePen.DashStyle = new DashStyle(new[] { 5.0, 3.0 }, 0);
+        }
+
+        // Contrast halo behind selected shape
+        Pen? haloPen = isSelected
+            ? new Pen(new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)), strokeThick + 2.2) { LineJoin = PenLineJoin.Round }
+            : null;
+
+        // Overlap warning outer dashed amber border
+        Pen? warnPen = ann.OverlapWarning
+            ? new Pen(new SolidColorBrush(Color.FromRgb(255, 193, 7)), 1.8) { DashStyle = DashStyles.Dot }
+            : null;
+
+        Point tagAnchor = new Point(0, 0);
+
+        switch (ann.Kind)
+        {
+            case AnnotationKind.Rect:
+            {
+                Point tl = ImageToScreen(ann.X, ann.Y);
+                var rect = new Rect(tl.X, tl.Y, Math.Max(1, ann.Width * _zoom), Math.Max(1, ann.Height * _zoom));
+                if (haloPen != null) dc.DrawRectangle(null, haloPen, rect);
+                dc.DrawRectangle(fillBrush, strokePen, rect);
+                if (warnPen != null) dc.DrawRectangle(null, warnPen, Rect.Inflate(rect, 3, 3));
+                tagAnchor = tl;
+
+                if (isSelected && _selectedIds.Count == 1)
+                {
+                    foreach (var hp in GetRectHandles(ann))
+                        DrawHandle(dc, ImageToScreen(hp.X, hp.Y), baseColor);
+                }
+                break;
+            }
+
+            case AnnotationKind.Obb:
+            {
+                var obbImgCorners = ann.GetObbCorners();
+                var corners = obbImgCorners.Select(ImageToScreen).ToList();
+                var geo = BuildPolygonGeometry(corners, closed: true);
+                if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
+                dc.DrawGeometry(fillBrush, strokePen, geo);
+                if (warnPen != null) dc.DrawGeometry(null, warnPen, geo);
+
+                // Direction indicator tick on top edge
+                var topMid = ImageToScreen(
+                    (obbImgCorners[0].X + obbImgCorners[1].X) * 0.5,
+                    (obbImgCorners[0].Y + obbImgCorners[1].Y) * 0.5);
+                var center = ImageToScreen(ann.X, ann.Y);
+                var dirPen = new Pen(strokeBrush, 1.3) { DashStyle = DashStyles.Dot };
+                dc.DrawLine(dirPen, center, topMid);
+
+                tagAnchor = corners.OrderBy(p => p.Y).First();
+
+                if (isSelected && _selectedIds.Count == 1)
+                {
+                    var rotPt = ImageToScreen(GetObbRotateHandle(ann));
+                    dc.DrawLine(new Pen(strokeBrush, 1.4), topMid, rotPt);
+                    dc.DrawEllipse(Brushes.White, new Pen(strokeBrush, 2.0), rotPt, 5.5, 5.5);
+
+                    foreach (var hp in GetObbHandles(ann))
+                        DrawHandle(dc, ImageToScreen(hp.X, hp.Y), baseColor);
+                }
+                break;
+            }
+
+            case AnnotationKind.Polygon:
+            {
+                if (ann.Points.Count < 2) break;
+                var pts = ann.Points.Select(ImageToScreen).ToList();
+                var geo = BuildPolygonGeometry(pts, closed: true);
+                if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
+                dc.DrawGeometry(fillBrush, strokePen, geo);
+                if (warnPen != null) dc.DrawGeometry(null, warnPen, geo);
+
+                tagAnchor = pts.OrderBy(p => p.Y).First();
+
+                if (isSelected && _selectedIds.Count == 1)
+                {
+                    foreach (var pt in pts)
+                        DrawHandle(dc, pt, baseColor, circle: true);
+                }
+                break;
+            }
+
+            case AnnotationKind.Polyline:
+            {
+                if (ann.Points.Count < 2) break;
+                var pts = ann.Points.Select(ImageToScreen).ToList();
+                var geo = BuildPolygonGeometry(pts, closed: false);
+                if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
+                dc.DrawGeometry(null, strokePen, geo);
+
+                tagAnchor = pts[0];
+
+                if (isSelected && _selectedIds.Count == 1)
+                {
+                    foreach (var pt in pts)
+                        DrawHandle(dc, pt, baseColor, circle: true);
+                }
+                break;
+            }
+
+            case AnnotationKind.Point:
+            {
+                if (ann.Points.Count == 0) break;
+                Point pt = ImageToScreen(ann.Points[0]);
+                double r = isSelected ? 7.0 : 5.5;
+                dc.DrawEllipse(fillBrush, haloPen ?? new Pen(Brushes.Black, 2.4), pt, r + 1.5, r + 1.5);
+                dc.DrawEllipse(strokeBrush, new Pen(Brushes.White, 1.6), pt, r, r);
+                tagAnchor = new Point(pt.X + 8, pt.Y - 10);
+                break;
+            }
+        }
+
+        if (_showLabels)
+            DrawLabelTag(dc, ann, tagAnchor, baseColor, isSelected, dpi);
+    }
+
+    private void DrawLabelTag(DrawingContext dc, AnnotationItem ann, Point anchor, Color baseColor, bool isSelected, double dpi)
+    {
+        var parts = new List<string> { ann.DisplayName };
+        if (ann.Score.HasValue)
+            parts.Add($"{ann.Score.Value:P0}");
+        if (ann.Source == AnnotationSource.Predicted)
+            parts.Add("AI");
+        if (ann.Reviewed)
+            parts.Add("✓");
+        if (ann.OverlapWarning)
+            parts.Add("⚠");
+
+        string labelText = string.Join(" · ", parts);
+
+        // Compute readable foreground (dark or white depending on luminance)
+        double lum = 0.299 * baseColor.R + 0.587 * baseColor.G + 0.114 * baseColor.B;
+        Brush fg = lum > 155 ? new SolidColorBrush(Color.FromRgb(12, 16, 22)) : Brushes.White;
+
+        var ft = new FormattedText(
+            labelText,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            LabelTypeface,
+            11.0,
+            fg,
+            dpi);
+
+        double padX = 6, padY = 2;
+        double boxW = ft.Width + padX * 2;
+        double boxH = ft.Height + padY * 2;
+        double x = Math.Clamp(anchor.X, 4, Math.Max(4, ActualWidth - boxW - 4));
+        double y = anchor.Y - boxH - 3;
+        if (y < 4) y = anchor.Y + 4;
+
+        var bg = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)245 : (byte)215, baseColor.R, baseColor.G, baseColor.B));
+        dc.DrawRoundedRectangle(bg, null, new Rect(x, y, boxW, boxH), 3.5, 3.5);
+        dc.DrawText(ft, new Point(x + padX, y + padY));
+    }
+
+    private static void DrawHandle(DrawingContext dc, Point center, Color color, bool circle = false)
+    {
+        var pen = new Pen(new SolidColorBrush(color), 1.6);
+        if (circle)
+        {
+            dc.DrawEllipse(Brushes.White, pen, center, 4.5, 4.5);
+        }
+        else
+        {
+            dc.DrawRectangle(Brushes.White, pen, new Rect(center.X - 4, center.Y - 4, 8, 8));
+        }
+    }
+
+    private void DrawDrafts(DrawingContext dc, double dpi)
+    {
+        Color color = _dragMode == DragMode.CreateRegion
+            ? Color.FromRgb(0x1F, 0xB6, 0xFF)
+            : PaletteService.GetColorForClass(ActiveClassId);
+        var strokeBrush = new SolidColorBrush(color);
+        var fillBrush = new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B));
+        var pen = new Pen(strokeBrush, 2.0) { DashStyle = DashStyles.Dash };
+
+        if (_dragMode is DragMode.CreateRect or DragMode.CreateObb or DragMode.CreateRegion)
+        {
+            Point p1 = ImageToScreen(_dragStartImg.X, _dragStartImg.Y);
+            Point p2 = ImageToScreen(_draftCurrentImg.X, _draftCurrentImg.Y);
+            var rect = new Rect(Math.Min(p1.X, p2.X), Math.Min(p1.Y, p2.Y), Math.Abs(p2.X - p1.X), Math.Abs(p2.Y - p1.Y));
+            dc.DrawRectangle(fillBrush, pen, rect);
+
+            // Size pill while dragging
+            int bw = (int)Math.Round(Math.Abs(_draftCurrentImg.X - _dragStartImg.X));
+            int bh = (int)Math.Round(Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y));
+            string dimText = _dragMode == DragMode.CreateRegion ? $"Vùng predict: {bw} × {bh}" : $"{bw} × {bh}";
+            var ft = new FormattedText(dimText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, LabelTypeface, 11.0, Brushes.White, dpi);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(215, 14, 18, 24)), null,
+                new Rect(rect.Left, Math.Max(4, rect.Top - ft.Height - 8), ft.Width + 12, ft.Height + 4), 4, 4);
+            dc.DrawText(ft, new Point(rect.Left + 6, Math.Max(6, rect.Top - ft.Height - 6)));
+        }
+        else if (_draftPoints.Count > 0)
+        {
+            var pts = _draftPoints.Select(ImageToScreen).ToList();
+            var geo = BuildPolygonGeometry(pts, closed: false);
+            dc.DrawGeometry(null, new Pen(strokeBrush, 2.0), geo);
+
+            if (_mouseInside)
+            {
+                dc.DrawLine(pen, pts[^1], _mouseScreenPos);
+                if (_activeTool == CanvasTool.Polygon && pts.Count >= 2)
+                {
+                    var closePen = new Pen(new SolidColorBrush(Color.FromArgb(140, color.R, color.G, color.B)), 1.2)
+                    {
+                        DashStyle = DashStyles.Dot
+                    };
+                    dc.DrawLine(closePen, _mouseScreenPos, pts[0]);
+                }
+            }
+
+            for (int i = 0; i < pts.Count; i++)
+            {
+                bool isFirst = i == 0 && _activeTool == CanvasTool.Polygon && pts.Count >= 3;
+                dc.DrawEllipse(
+                    isFirst ? strokeBrush : Brushes.White,
+                    new Pen(strokeBrush, 1.8),
+                    pts[i],
+                    isFirst ? 6.0 : 4.2,
+                    isFirst ? 6.0 : 4.2);
+            }
+        }
+    }
+
+    private void DrawPredictRegion(DrawingContext dc, RegionBox region, double dpi)
+    {
+        Point tl = ImageToScreen(region.X, region.Y);
+        var rect = new Rect(tl.X, tl.Y, region.Width * _zoom, region.Height * _zoom);
+
+        var accent = Color.FromRgb(0x1F, 0xB6, 0xFF);
+        var fill = new SolidColorBrush(Color.FromArgb(24, accent.R, accent.G, accent.B));
+        var pen = new Pen(new SolidColorBrush(accent), 2.0) { DashStyle = new DashStyle(new[] { 6.0, 4.0 }, 0) };
+        dc.DrawRectangle(fill, pen, rect);
+
+        string text = $"VÙNG PREDICT ({region.Width:0}×{region.Height:0})";
+        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, LabelTypeface, 10.5, Brushes.White, dpi);
+        var tagBg = new SolidColorBrush(Color.FromArgb(220, 14, 42, 61));
+        double ty = Math.Max(4, rect.Top - ft.Height - 6);
+        dc.DrawRoundedRectangle(tagBg, new Pen(new SolidColorBrush(accent), 1), new Rect(rect.Left, ty, ft.Width + 12, ft.Height + 4), 4, 4);
+        dc.DrawText(ft, new Point(rect.Left + 6, ty + 2));
+    }
+
+    private void DrawTileGridOverlay(DrawingContext dc)
+    {
+        if (_imageSource == null) return;
+
+        int rx = 0, ry = 0, rw = _imageSource.PixelWidth, rh = _imageSource.PixelHeight;
+        if (_showPredictRegion && _predictRegion != null && _predictRegion.IsValid)
+        {
+            rx = Math.Clamp((int)Math.Floor(_predictRegion.X), 0, _imageSource.PixelWidth - 1);
+            ry = Math.Clamp((int)Math.Floor(_predictRegion.Y), 0, _imageSource.PixelHeight - 1);
+            rw = Math.Clamp((int)Math.Ceiling(_predictRegion.Width), 1, _imageSource.PixelWidth - rx);
+            rh = Math.Clamp((int)Math.Ceiling(_predictRegion.Height), 1, _imageSource.PixelHeight - ry);
+        }
+
+        int stride = Math.Max(32, (int)Math.Round(_tileSize * (1.0f - _tileOverlap)));
+        var tilePen = new Pen(new SolidColorBrush(Color.FromArgb(110, 61, 220, 151)), 1.0)
+        {
+            DashStyle = new DashStyle(new[] { 4.0, 4.0 }, 0)
+        };
+
+        for (int ty = ry; ty < ry + rh; ty += stride)
+        {
+            int y = Math.Min(ty, Math.Max(ry, ry + rh - _tileSize));
+            int h = Math.Min(_tileSize, ry + rh - y);
+            for (int tx = rx; tx < rx + rw; tx += stride)
+            {
+                int x = Math.Min(tx, Math.Max(rx, rx + rw - _tileSize));
+                int w = Math.Min(_tileSize, rx + rw - x);
+                Point tl = ImageToScreen(x, y);
+                dc.DrawRectangle(null, tilePen, new Rect(tl.X, tl.Y, w * _zoom, h * _zoom));
+                if (x + _tileSize >= rx + rw) break;
+            }
+            if (y + _tileSize >= ry + rh) break;
+        }
+    }
+
+    private void DrawCrosshair(DrawingContext dc)
+    {
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb(100, 31, 182, 255)), 1.0)
+        {
+            DashStyle = new DashStyle(new[] { 4.0, 4.0 }, 0)
+        };
+        dc.DrawLine(pen, new Point(0, _mouseScreenPos.Y), new Point(ActualWidth, _mouseScreenPos.Y));
+        dc.DrawLine(pen, new Point(_mouseScreenPos.X, 0), new Point(_mouseScreenPos.X, ActualHeight));
+    }
+
+    private static StreamGeometry BuildPolygonGeometry(IReadOnlyList<Point> pts, bool closed)
+    {
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(pts[0], isFilled: closed, isClosed: closed);
+            for (int i = 1; i < pts.Count; i++)
+                ctx.LineTo(pts[i], isStroked: true, isSmoothJoin: false);
+        }
+        geo.Freeze();
+        return geo;
+    }
+}
