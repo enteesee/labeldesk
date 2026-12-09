@@ -1,0 +1,2339 @@
+<Window x:Class="LabelDesk.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LabelDesk"
+        Title="LabelDesk"
+        Width="1440" Height="900"
+        MinWidth="1080" MinHeight="650"
+        Background="{DynamicResource AppBg}"
+        Foreground="{DynamicResource TextMain}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="12"
+        WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal"
+        ToolTipService.InitialShowDelay="450"
+        ToolTipService.ShowDuration="12000"
+        Closing="Window_Closing">
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="AppRoot"
+                                     Storyboard.TargetProperty="Opacity"
+                                     From="0" To="1" Duration="0:0:0.25">
+                        <DoubleAnimation.EasingFunction>
+                            <CubicEase EasingMode="EaseOut"/>
+                        </DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Window.Resources>
+
+        <!-- ================================================= -->
+        <!-- COLOR SYSTEM  (neutral graphite + one calm accent) -->
+        <!-- ================================================= -->
+
+                <SolidColorBrush x:Key="AppBg" Color="#0B0C0E"/>
+        <SolidColorBrush x:Key="Panel" Color="#121317"/>
+        <SolidColorBrush x:Key="Panel2" Color="#181A1F"/>
+        <SolidColorBrush x:Key="Panel3" Color="#20232A"/>
+        <SolidColorBrush x:Key="CanvasBg" Color="#070809"/>
+        <SolidColorBrush x:Key="InputBg" Color="#0D0E11"/>
+        <SolidColorBrush x:Key="BarBg" Color="#0F1013"/>
+        <SolidColorBrush x:Key="Line" Color="#323843"/>
+        <SolidColorBrush x:Key="LineSoft" Color="#20232A"/>
+        <SolidColorBrush x:Key="TextMain" Color="#F0F2F5"/>
+        <SolidColorBrush x:Key="TextSecondary" Color="#C2C8D0"/>
+        <SolidColorBrush x:Key="Muted" Color="#8A919C"/>
+        <SolidColorBrush x:Key="Accent" Color="#1FB6FF"/>
+        <SolidColorBrush x:Key="AccentBg" Color="#0E2A3D"/>
+        <SolidColorBrush x:Key="AccentBorder" Color="#1B6E99"/>
+        <SolidColorBrush x:Key="AccentText" Color="#6FD0FF"/>
+        <SolidColorBrush x:Key="OnAccent" Color="#04141D"/>
+        <SolidColorBrush x:Key="Green" Color="#3DDC97"/>
+        <SolidColorBrush x:Key="Danger" Color="#F26D75"/>
+        <SolidColorBrush x:Key="HoverBrush" Color="#12FFFFFF"/>
+        <SolidColorBrush x:Key="PressBrush" Color="#30000000"/>
+        <SolidColorBrush x:Key="PopupBg" Color="#14161A"/>
+        <SolidColorBrush x:Key="PopupBorder" Color="#343A44"/>
+        <SolidColorBrush x:Key="ButtonBg" Color="#1C1F25"/>
+        <SolidColorBrush x:Key="ToolFg" Color="#A3ABB7"/>
+        <SolidColorBrush x:Key="ToolFgHover" Color="#E4E8ED"/>
+        <SolidColorBrush x:Key="ControlBorder" Color="#6A717C"/>
+        <SolidColorBrush x:Key="ControlBorderHover" Color="#9AA3AE"/>
+        <SolidColorBrush x:Key="ItemHover" Color="#1E232B"/>
+        <SolidColorBrush x:Key="ListBorder" Color="#262A31"/>
+        <SolidColorBrush x:Key="SelFillBg" Color="#2A1FB6FF"/>
+        <SolidColorBrush x:Key="SelFillBorder" Color="#581FB6FF"/>
+        <SolidColorBrush x:Key="ThumbFill" Color="#F0F2F5"/>
+        <SolidColorBrush x:Key="ThumbBorder" Color="#070809"/>
+        <SolidColorBrush x:Key="TrackBg" Color="#2B2F37"/>
+        <SolidColorBrush x:Key="ScrollThumb" Color="#4A515C"/>
+        <SolidColorBrush x:Key="HudBg" Color="#D00B0C0E"/>
+        <SolidColorBrush x:Key="DashStroke" Color="#2C323B"/>
+
+        <!-- Bo mau SANG: code-behind (Theme_Click) hoan doi vao Resources khi bam nut -->
+        <ResourceDictionary x:Key="LightPalette">
+            <SolidColorBrush x:Key="AppBg" Color="#E7EAEF"/>
+            <SolidColorBrush x:Key="Panel" Color="#F4F5F8"/>
+            <SolidColorBrush x:Key="Panel2" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="Panel3" Color="#E3E6EB"/>
+            <SolidColorBrush x:Key="CanvasBg" Color="#D5D9E0"/>
+            <SolidColorBrush x:Key="InputBg" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="BarBg" Color="#EDEFF3"/>
+            <SolidColorBrush x:Key="Line" Color="#C2C8D1"/>
+            <SolidColorBrush x:Key="LineSoft" Color="#DADEE4"/>
+            <SolidColorBrush x:Key="TextMain" Color="#12161C"/>
+            <SolidColorBrush x:Key="TextSecondary" Color="#38404B"/>
+            <SolidColorBrush x:Key="Muted" Color="#667080"/>
+            <SolidColorBrush x:Key="Accent" Color="#0A84D6"/>
+            <SolidColorBrush x:Key="AccentBg" Color="#DCEEFB"/>
+            <SolidColorBrush x:Key="AccentBorder" Color="#7FBDE8"/>
+            <SolidColorBrush x:Key="AccentText" Color="#0A6AB0"/>
+            <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="Green" Color="#1A9460"/>
+            <SolidColorBrush x:Key="Danger" Color="#CF3F4A"/>
+            <SolidColorBrush x:Key="HoverBrush" Color="#0F000000"/>
+            <SolidColorBrush x:Key="PressBrush" Color="#1C000000"/>
+            <SolidColorBrush x:Key="PopupBg" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="PopupBorder" Color="#C2C8D1"/>
+            <SolidColorBrush x:Key="ButtonBg" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="ToolFg" Color="#5A6370"/>
+            <SolidColorBrush x:Key="ToolFgHover" Color="#12161C"/>
+            <SolidColorBrush x:Key="ControlBorder" Color="#8C95A2"/>
+            <SolidColorBrush x:Key="ControlBorderHover" Color="#56606E"/>
+            <SolidColorBrush x:Key="ItemHover" Color="#E8ECF1"/>
+            <SolidColorBrush x:Key="ListBorder" Color="#CBD0D8"/>
+            <SolidColorBrush x:Key="SelFillBg" Color="#1F0A84D6"/>
+            <SolidColorBrush x:Key="SelFillBorder" Color="#660A84D6"/>
+            <SolidColorBrush x:Key="ThumbFill" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="ThumbBorder" Color="#8C95A2"/>
+            <SolidColorBrush x:Key="TrackBg" Color="#C9CED6"/>
+            <SolidColorBrush x:Key="ScrollThumb" Color="#A7AEB9"/>
+            <SolidColorBrush x:Key="HudBg" Color="#E8FFFFFF"/>
+            <SolidColorBrush x:Key="DashStroke" Color="#B3BAC6"/>
+        </ResourceDictionary>
+
+        <local:ObjectBrushConverter x:Key="ObjectBrush"/>
+
+        <!-- ================================================= -->
+        <!-- TEXT -->
+        <!-- ================================================= -->
+
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- TOOLTIP -->
+        <!-- ================================================= -->
+
+        <Style TargetType="ToolTip">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="MaxWidth" Value="360"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="{DynamicResource PopupBg}"
+                                BorderBrush="{DynamicResource PopupBorder}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="9,5">
+                            <Border.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                </Style>
+                            </Border.Resources>
+                            <ContentPresenter/>
+                            <Border.Triggers>
+                                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                             From="0" To="1" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Border.Triggers>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- BUTTON  (hover / press are animated overlays)      -->
+        <!-- ================================================= -->
+
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="11,4"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="Root" SnapsToDevicePixels="True">
+                            <Border x:Name="Chrome"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"/>
+                            <Border x:Name="HoverFill"
+                                    Background="{DynamicResource HoverBrush}"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <Border x:Name="PressFill"
+                                    Background="{DynamicResource PressBrush}"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True"/>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="PressFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.05"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="PressFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.16"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".38"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Primary"
+               TargetType="Button"
+               BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="15,4"/>
+        </Style>
+
+        <Style x:Key="QuietButton"
+               TargetType="Button"
+               BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="Padding" Value="9,3"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="Tool"
+               TargetType="Button"
+               BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,2,0,2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource ToolFg}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource ToolFgHover}"/>
+                </Trigger>
+                <Trigger Property="Selector.IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentBg}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- CHECKBOX -->
+        <!-- ================================================= -->
+
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel x:Name="Root"
+                                    Orientation="Horizontal"
+                                    Background="Transparent"
+                                    VerticalAlignment="Center">
+
+                            <Grid Width="16" Height="16" VerticalAlignment="Center">
+                                <Border x:Name="Box"
+                                        CornerRadius="4"
+                                        Background="{DynamicResource InputBg}"
+                                        BorderBrush="{DynamicResource ControlBorder}"
+                                        BorderThickness="1"/>
+                                <Border x:Name="HoverRing"
+                                        CornerRadius="4"
+                                        BorderBrush="{DynamicResource ControlBorderHover}"
+                                        BorderThickness="1"
+                                        Opacity="0"/>
+                                <Border x:Name="Fill"
+                                        CornerRadius="4"
+                                        Background="{DynamicResource Accent}"
+                                        Opacity="0"/>
+                                <Path x:Name="CheckMark"
+                                      Data="M0,4.2 L3.4,7.6 L9.6,0.6"
+                                      Stroke="{DynamicResource OnAccent}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Opacity="0"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      RenderTransformOrigin=".5,.5">
+                                    <Path.RenderTransform>
+                                        <ScaleTransform ScaleX=".55" ScaleY=".55"/>
+                                    </Path.RenderTransform>
+                                </Path>
+                            </Grid>
+
+                            <ContentPresenter Margin="8,0,0,0"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"/>
+                        </StackPanel>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Fill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                             To="1" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                             To="1" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Fill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.08"/>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                             To=".55" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="CheckMark"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                             To=".55" Duration="0:0:0.1"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverRing"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverRing"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Box" Property="Opacity" Value=".7"/>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- TEXTBOX -->
+        <!-- ================================================= -->
+
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentBorder}"/>
+            <Setter Property="SelectionOpacity" Value=".75"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Grid x:Name="Root">
+                            <Border x:Name="Border"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"/>
+                            <Border x:Name="HoverB"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <Border x:Name="FocusB"
+                                    BorderBrush="{DynamicResource Accent}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- COMBOBOX ITEM -->
+        <!-- ================================================= -->
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource ItemHover}"/>
+                            </Trigger>
+
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AccentBg}"/>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- COMBOBOX -->
+        <!-- ================================================= -->
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid x:Name="Root">
+                            <Border x:Name="ComboBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="4"/>
+                            <Border x:Name="HoverB"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <Border x:Name="FocusB"
+                                    BorderBrush="{DynamicResource Accent}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              Margin="10,0,28,0"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left"
+                                              IsHitTestVisible="False"/>
+
+                            <Path x:Name="Arrow"
+                                  Data="M0,0 L4,4 L8,0"
+                                  Width="8" Height="4"
+                                  Stretch="Fill"
+                                  Stroke="{DynamicResource ToolFg}"
+                                  StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,10,0"
+                                  RenderTransformOrigin=".5,.5"
+                                  IsHitTestVisible="False">
+                                <Path.RenderTransform>
+                                    <RotateTransform Angle="0"/>
+                                </Path.RenderTransform>
+                            </Path>
+
+                            <ToggleButton x:Name="Toggle"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent"/>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   PopupAnimation="Fade">
+                                <Border Background="{DynamicResource PopupBg}"
+                                        BorderBrush="{DynamicResource PopupBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Margin="0,4,0,0"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        Padding="4"
+                                        SnapsToDevicePixels="True">
+                                    <ScrollViewer MaxHeight="280"
+                                                  CanContentScroll="True">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsDropDownOpen" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Arrow"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                             To="180" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Arrow"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                             To="0" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- LISTBOX -->
+        <!-- ================================================= -->
+
+        <Style x:Key="ListChrome" TargetType="ListBox">
+            <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ListBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="3"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox">
+                        <Grid x:Name="Root">
+                            <Border x:Name="ListBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    SnapsToDevicePixels="True"/>
+                            <Border x:Name="FocusB"
+                                    BorderBrush="{DynamicResource AccentBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <ScrollViewer Padding="{TemplateBinding Padding}"
+                                          Focusable="False">
+                                <ItemsPresenter/>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="FocusB"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid x:Name="Row" Background="Transparent">
+                            <Border x:Name="HoverFill"
+                                    Background="{DynamicResource HoverBrush}"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"/>
+                            <Border x:Name="SelFill"
+                                    Background="{DynamicResource SelFillBg}"
+                                    BorderBrush="{DynamicResource SelFillBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Opacity="0"
+                                    IsHitTestVisible="False">
+                                <Border Width="2"
+                                        HorizontalAlignment="Left"
+                                        Margin="-1,5,0,5"
+                                        CornerRadius="1"
+                                        Background="{DynamicResource Accent}"/>
+                            </Border>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"/>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.1"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsSelected" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="SelFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="SelFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.16"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- SLIDER -->
+        <!-- ================================================= -->
+
+        <ControlTemplate x:Key="SliderTrackButton" TargetType="RepeatButton">
+            <Grid Background="Transparent">
+                <Border Height="3"
+                        CornerRadius="1.5"
+                        Background="{TemplateBinding Background}"
+                        VerticalAlignment="Center"/>
+            </Grid>
+        </ControlTemplate>
+
+        <Style TargetType="Slider">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="22" Background="Transparent">
+                            <Track x:Name="PART_Track"
+                                   VerticalAlignment="Center"
+                                   Minimum="{TemplateBinding Minimum}"
+                                   Maximum="{TemplateBinding Maximum}"
+                                   Value="{TemplateBinding Value}"
+                                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Template="{StaticResource SliderTrackButton}"
+                                                  Background="{DynamicResource Accent}"
+                                                  Height="22"/>
+                                </Track.DecreaseRepeatButton>
+
+                                <Track.Thumb>
+                                    <Thumb Width="14" Height="14" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBorder"
+                                                        Background="{DynamicResource ThumbFill}"
+                                                        BorderBrush="{DynamicResource ThumbBorder}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="7"
+                                                        RenderTransformOrigin=".5,.5">
+                                                    <Border.RenderTransform>
+                                                        <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                                    </Border.RenderTransform>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Trigger.EnterActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                                                     To="1.15" Duration="0:0:0.12"/>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                                                     To="1.15" Duration="0:0:0.12"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.EnterActions>
+                                                        <Trigger.ExitActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                                                     To="1" Duration="0:0:0.16"/>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                                                     To="1" Duration="0:0:0.16"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.ExitActions>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ThumbFill}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Template="{StaticResource SliderTrackButton}"
+                                                  Background="{DynamicResource TrackBg}"
+                                                  Height="22"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- SCROLLBAR (thin, fades in on hover) -->
+        <!-- ================================================= -->
+
+        <ControlTemplate x:Key="ScrollTrackButton" TargetType="RepeatButton">
+            <Border Background="Transparent"/>
+        </ControlTemplate>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" SnapsToDevicePixels="True">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Template="{StaticResource ScrollTrackButton}"/>
+                                </Track.DecreaseRepeatButton>
+
+                                <Track.Thumb>
+                                    <Thumb x:Name="ScrollThumb" MinHeight="28">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBorder"
+                                                        Background="{DynamicResource ScrollThumb}"
+                                                        CornerRadius="4"
+                                                        Margin="2"
+                                                        Opacity=".55"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Trigger.EnterActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="Opacity"
+                                                                                     To="1" Duration="0:0:0.12"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.EnterActions>
+                                                        <Trigger.ExitActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="ThumbBorder"
+                                                                                     Storyboard.TargetProperty="Opacity"
+                                                                                     To=".55" Duration="0:0:0.25"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.ExitActions>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource Accent}"/>
+                                                        <Setter TargetName="ThumbBorder" Property="Opacity" Value="1"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand"
+                                                  Focusable="False"
+                                                  IsTabStop="False"
+                                                  Template="{StaticResource ScrollTrackButton}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                                <Setter TargetName="ScrollThumb" Property="MinHeight" Value="0"/>
+                                <Setter TargetName="ScrollThumb" Property="MinWidth" Value="28"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="Height" Value="10"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- EXPANDER -->
+        <!-- ================================================= -->
+
+        <Style x:Key="ExpanderToggle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="4,6"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="HoverFill"
+                                    Background="{DynamicResource HoverBrush}"
+                                    CornerRadius="4"
+                                    Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverFill"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel x:Name="Root">
+                            <ToggleButton x:Name="HeaderSite"
+                                          Style="{StaticResource ExpanderToggle}"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <DockPanel>
+                                    <Path x:Name="Arrow"
+                                          DockPanel.Dock="Right"
+                                          Data="M0,0 L5,5 L10,0"
+                                          Stroke="{DynamicResource Muted}"
+                                          StrokeThickness="1.4"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Width="10"
+                                          Height="5"
+                                          Stretch="Fill"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,4,0"
+                                          RenderTransformOrigin=".5,.5">
+                                        <Path.RenderTransform>
+                                            <RotateTransform Angle="0"/>
+                                        </Path.RenderTransform>
+                                    </Path>
+
+                                    <ContentPresenter ContentSource="Header"
+                                                      TextElement.FontWeight="SemiBold"
+                                                      TextElement.FontSize="11.5"
+                                                      TextElement.Foreground="{DynamicResource TextSecondary}"
+                                                      VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ExpandSite"
+                                              ContentSource="Content"
+                                              Visibility="Collapsed"
+                                              RenderTransformOrigin=".5,0">
+                                <ContentPresenter.RenderTransform>
+                                    <TranslateTransform Y="0"/>
+                                </ContentPresenter.RenderTransform>
+                            </ContentPresenter>
+                        </StackPanel>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Arrow"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                             To="180" Duration="0:0:0.2">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="ExpandSite"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             From="0" To="1" Duration="0:0:0.22"/>
+                                            <DoubleAnimation Storyboard.TargetName="ExpandSite"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                             From="-6" To="0" Duration="0:0:0.22">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Arrow"
+                                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                             To="0" Duration="0:0:0.2">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- GRID SPLITTER (hairline, accent on hover) -->
+        <!-- ================================================= -->
+
+        <Style x:Key="VerticalSplitter" TargetType="GridSplitter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="SizeWE"/>
+            <Setter Property="ShowsPreview" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Grid Background="Transparent">
+                            <Border Width="1"
+                                    HorizontalAlignment="Center"
+                                    Background="{DynamicResource LineSoft}"/>
+                            <Border x:Name="Hot"
+                                    Width="3"
+                                    HorizontalAlignment="Center"
+                                    CornerRadius="1.5"
+                                    Background="{DynamicResource Accent}"
+                                    Opacity="0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hot"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To=".8" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hot"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.25"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="Hot" Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HorizontalSplitter" TargetType="GridSplitter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="SizeNS"/>
+            <Setter Property="ShowsPreview" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Grid Background="Transparent">
+                            <Border Height="1"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource LineSoft}"/>
+                            <Border x:Name="Hot"
+                                    Height="3"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="1.5"
+                                    Background="{DynamicResource Accent}"
+                                    Opacity="0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hot" Property="Opacity" Value=".8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ================================================= -->
+        <!-- PROGRESS BAR -->
+        <!-- ================================================= -->
+
+        <Style TargetType="ProgressBar">
+            <Setter Property="Background" Value="{DynamicResource ListBorder}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="2.5"
+                                ClipToBounds="True">
+                            <Grid>
+                                <Rectangle x:Name="PART_Track"
+                                           Fill="Transparent"/>
+                                <Decorator x:Name="PART_Indicator"
+                                           HorizontalAlignment="Left">
+                                    <Border Background="{TemplateBinding Foreground}"
+                                            CornerRadius="2.5"/>
+                                </Decorator>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+    </Window.Resources>
+
+    <!-- ===================================================== -->
+    <!-- MAIN LAYOUT -->
+    <!-- ===================================================== -->
+
+    <Grid x:Name="AppRoot" Background="{DynamicResource AppBg}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="44"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="26"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================================================= -->
+        <!-- TOP BAR : brand · file actions · export -->
+        <!-- ================================================= -->
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource LineSoft}"
+                BorderThickness="0,0,0,1"
+                Padding="12,0">
+
+            <DockPanel LastChildFill="True">
+
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+
+                    <CheckBox x:Name="ReviewedOnlyInput"
+                              Content="Chỉ xuất nhãn đã duyệt"
+                              Margin="0,0,14,0"/>
+
+                    <Border Width="1"
+                            Height="18"
+                            Background="{DynamicResource Line}"
+                            Margin="0,0,14,0"/>
+
+                    <TextBlock Text="XUẤT"
+                               Style="{StaticResource Caption}"
+                               Margin="0,0,9,0"/>
+
+                    <Button Content="Labelme JSON"
+                            Tag="labelme"
+                            Click="Export_Click"
+                            Margin="0,0,5,0"/>
+
+                    <Button Content="YOLO TXT"
+                            Tag="yolo"
+                            Click="Export_Click"/>
+
+                    <Border Width="1"
+                            Height="18"
+                            Background="{DynamicResource Line}"
+                            Margin="14,0"/>
+
+                    <Button x:Name="ThemeButton"
+                            Content="☾  Tối"
+                            MinWidth="80"
+                            Click="Theme_Click"
+                            ToolTip="Đổi giao diện sáng / tối"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center">
+
+                    <Border Width="28"
+                            Height="28"
+                            CornerRadius="7"
+                            Background="{DynamicResource Accent}"
+                            Margin="0,0,10,0">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M3,8 L3,3 L8,3 M16,3 L21,3 L21,8 M21,16 L21,21 L16,21 M8,21 L3,21 L3,16"
+                                      Stroke="{DynamicResource OnAccent}"
+                                      StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"/>
+                                <Path Data="M12,7.5 L16.5,12 L12,16.5 L7.5,12 Z"
+                                      Fill="{DynamicResource OnAccent}"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <StackPanel VerticalAlignment="Center"
+                                Margin="0,0,16,0">
+                        <TextBlock Text="LabelDesk"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMain}"/>
+                        <TextBlock Text="IMAGE ANNOTATION"
+                                   FontSize="8"
+                                   Foreground="{DynamicResource Muted}"/>
+                    </StackPanel>
+
+                    <Border Width="1"
+                            Height="18"
+                            Background="{DynamicResource Line}"
+                            Margin="0,0,14,0"/>
+
+                    <Button Content="Mở ảnh"
+                            Click="OpenImage_Click"
+                            Margin="0,0,5,0"/>
+
+                    <Button Content="Mở thư mục"
+                            Click="OpenFolder_Click"
+                            Margin="0,0,5,0"/>
+
+                    <Button Content="Mở project"
+                            Click="OpenProject_Click"
+                            Margin="0,0,5,0"/>
+
+                    <Button Content="Lưu project"
+                            Click="Save_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ================================================= -->
+        <!-- MODEL BAR : model on the left · predict on the right -->
+        <!-- ================================================= -->
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource BarBg}"
+                BorderBrush="{DynamicResource LineSoft}"
+                BorderThickness="0,0,0,1"
+                Padding="12,0">
+
+            <DockPanel LastChildFill="True">
+
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="14,0,0,0">
+
+                    <TextBlock Text="INPUT"
+                               Style="{StaticResource Caption}"
+                               Margin="0,0,7,0"/>
+
+                    <TextBox x:Name="SizeInput"
+                             Text="Auto"
+                             Width="60"
+                             Height="27"
+                             HorizontalContentAlignment="Center"
+                             ToolTip="Dùng lúc import. Auto lấy shape cố định hoặc 640 nếu input động."/>
+
+                    <Border Width="1"
+                            Height="18"
+                            Background="{DynamicResource Line}"
+                            Margin="12,0"/>
+
+                    <CheckBox x:Name="TileInput"
+                              Content="Chia ô"
+                              IsEnabled="False"
+                              Click="Tile_Click"
+                              Margin="0,0,10,0"/>
+
+                    <Button x:Name="PredictSettingsButton"
+                            Content="Vùng predict..."
+                            IsEnabled="False"
+                            Click="PredictSettings_Click"
+                            Margin="0,0,10,0"/>
+
+                    <CheckBox x:Name="RegionInput"
+                              Content="Hiện vùng"
+                              IsChecked="True"
+                              IsEnabled="False"
+                              Click="Region_Click"/>
+
+                    <Border Width="1"
+                            Height="18"
+                            Background="{DynamicResource Line}"
+                            Margin="12,0"/>
+
+                    <Button x:Name="CancelButton"
+                            Content="Hủy"
+                            IsEnabled="False"
+                            Click="Cancel_Click"
+                            Margin="0,0,5,0"/>
+
+                    <Button x:Name="PredictButton"
+                            Content="Tạo nhãn"
+                            IsEnabled="False"
+                            Style="{StaticResource Primary}"
+                            Click="Predict_Click"/>
+                </StackPanel>
+
+                <DockPanel VerticalAlignment="Center"
+                           LastChildFill="True">
+
+                    <Button x:Name="ImportButton"
+                            DockPanel.Dock="Left"
+                            Content="Import model"
+                            Click="ImportModel_Click"
+                            Margin="0,0,10,0"/>
+
+                    <Border Background="{DynamicResource InputBg}"
+                            BorderBrush="{DynamicResource LineSoft}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Height="28"
+                            Padding="10,0">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock Text="MODEL"
+                                       DockPanel.Dock="Left"
+                                       Style="{StaticResource Caption}"
+                                       Margin="0,0,9,0"/>
+
+                            <TextBlock x:Name="ModelText"
+                                       Text="Chưa nạp model"
+                                       Foreground="{DynamicResource Muted}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
+                    </Border>
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ================================================= -->
+        <!-- WORKSPACE -->
+        <!-- ================================================= -->
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="58"/>
+                <ColumnDefinition Width="*"
+                                  MinWidth="340"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="310"
+                                  MinWidth="270"
+                                  MaxWidth="480"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ================================================= -->
+            <!-- TOOL RAIL -->
+            <!-- ================================================= -->
+
+            <Border Grid.Column="0"
+                    Background="{DynamicResource Panel}"
+                    BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="0,0,1,0"
+                    Padding="6,10">
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+
+                    <StackPanel x:Name="ToolRail"
+                                HorizontalAlignment="Center">
+
+                        <Button Tag="Select"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Chọn đối tượng">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M4,2 L4,19 L8.5,14.5 L12,21 L15,19.5 L11.5,13 L18,12 Z"/>
+                        </Button>
+
+                        <Button Tag="Pan"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Di chuyển ảnh">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M9,2 L9,22 M2,9 L22,9 M9,2 L6,5 M9,2 L12,5 M22,9 L19,6 M22,9 L19,12 M9,22 L6,19 M9,22 L12,19 M2,9 L5,6 M2,9 L5,12"/>
+                        </Button>
+
+                        <Border Height="1"
+                                Width="24"
+                                Background="{DynamicResource Line}"
+                                Margin="0,8"/>
+
+                        <Button Tag="Rect"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Vẽ Box">
+                            <Rectangle Width="15"
+                                       Height="13"
+                                       RadiusX="1"
+                                       RadiusY="1"
+                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                       StrokeThickness="1.6"/>
+                        </Button>
+
+                        <Button Tag="Obb"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Vẽ Box xoay">
+                            <Path Width="17" Height="17"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeLineJoin="Round"
+                                  Data="M5,2 L17,5 L15,19 L3,16 Z"/>
+                        </Button>
+
+                        <Button Tag="Polygon"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Vẽ Polygon · Enter để kết thúc">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeLineJoin="Round"
+                                  Data="M9,2 L17,6 L19,15 L10,20 L3,14 L4,6 Z"/>
+                        </Button>
+
+                        <Button Tag="Point"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Đánh dấu điểm">
+                            <Grid Width="18" Height="18">
+                                <Ellipse Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                         StrokeThickness="1.5"/>
+                                <Ellipse Width="4"
+                                         Height="4"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <Button Tag="Line"
+                                Style="{StaticResource Tool}"
+                                Click="Tool_Click"
+                                ToolTip="Vẽ đường">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Data="M3,18 L17,4 M11,4 L17,4 L17,10"/>
+                        </Button>
+
+                        <Border Height="1"
+                                Width="24"
+                                Background="{DynamicResource Line}"
+                                Margin="0,8"/>
+
+                        <Button Style="{StaticResource Tool}"
+                                Click="Undo_Click"
+                                ToolTip="Hoàn tác">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M8,7 L3,7 L3,2 M3,7 C6,3 13,3 17,7 C21,11 19,17 15,19"/>
+                        </Button>
+
+                        <Button Style="{StaticResource Tool}"
+                                Click="Redo_Click"
+                                ToolTip="Làm lại">
+                            <Path Width="18" Height="18"
+                                  Stretch="Uniform"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Data="M14,7 L19,7 L19,2 M19,7 C16,3 9,3 5,7 C1,11 3,17 7,19"/>
+                        </Button>
+
+                        <Button Style="{StaticResource Tool}"
+                                Click="Shortcuts_Click"
+                                ToolTip="Phím tắt">
+                            <Grid Width="18" Height="18">
+                                <Rectangle RadiusX="3"
+                                           RadiusY="3"
+                                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           StrokeThickness="1.5"/>
+                                <TextBlock Text="⌘"
+                                           FontSize="12"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- ================================================= -->
+            <!-- CANVAS -->
+            <!-- ================================================= -->
+
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="38"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="17"/>
+                </Grid.RowDefinitions>
+
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.ColumnSpan="2"
+                        Background="{DynamicResource Panel}"
+                        BorderBrush="{DynamicResource LineSoft}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,0,8,0">
+
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+
+                            <CheckBox x:Name="ShowLabelsInput"
+                                      Content="Hiện nhãn"
+                                      IsChecked="True"
+                                      Click="ShowLabels_Click"
+                                      Margin="0,0,12,0"/>
+
+                            <Border Background="{DynamicResource InputBg}"
+                                    BorderBrush="{DynamicResource LineSoft}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Zoom nhãn"
+                                            Style="{StaticResource QuietButton}"
+                                            Click="ZoomLabel_Click"
+                                            Margin="0,0,2,0"/>
+
+                                    <Button Content="Vừa ảnh"
+                                            Style="{StaticResource QuietButton}"
+                                            Click="Fit_Click"
+                                            Margin="0,0,2,0"/>
+
+                                    <Button Content="1:1"
+                                            Style="{StaticResource QuietButton}"
+                                            Click="ActualPixels_Click"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="ZoomText"
+                                       Text="—"
+                                       MinWidth="50"
+                                       Margin="6,0,0,0"
+                                       TextAlignment="Right"
+                                       FontFamily="Cascadia Mono, Consolas"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock x:Name="ToolText"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Border>
+
+                <Grid Grid.Row="1"
+                      ClipToBounds="True"
+                      Background="{DynamicResource CanvasBg}">
+
+                    <local:ImageSurface x:Name="View"/>
+
+                    <!-- HUD: toa do / kich thuoc o goc tren-trai anh -->
+                    <Border HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="12,12,0,0"
+                            Background="{DynamicResource HudBg}"
+                            BorderBrush="{DynamicResource Line}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="11,5"
+                            IsHitTestVisible="False">
+                        <TextBlock x:Name="PixelText"
+                                   Text="W —   H —   X —   Y —"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Accent}"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
+                    <Border x:Name="EmptyState"
+                            Background="{DynamicResource BarBg}"
+                            CornerRadius="12"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False">
+
+                        <Border.Triggers>
+                            <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.45"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </Border.Triggers>
+
+                        <Grid>
+                            <Rectangle RadiusX="12"
+                                       RadiusY="12"
+                                       Stroke="{DynamicResource DashStroke}"
+                                       StrokeThickness="1"
+                                       StrokeDashArray="3 3"/>
+
+                            <StackPanel Margin="44,30">
+                                <Path Width="34" Height="34"
+                                      Stretch="Uniform"
+                                      Stroke="{DynamicResource Muted}"
+                                      StrokeThickness="1.4"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Center"
+                                      Margin="0,0,0,12"
+                                      Data="M3,5 L21,5 L21,19 L3,19 Z M3,15 L8.5,10 L13,14.5 L16,12 L21,17 M15.5,9 L15.6,9"/>
+
+                                <TextBlock Text="Chưa mở ảnh"
+                                           FontSize="17"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMain}"
+                                           HorizontalAlignment="Center"/>
+
+                                <TextBlock Text="Mở ảnh hoặc thư mục để bắt đầu gán nhãn."
+                                           Foreground="{DynamicResource Muted}"
+                                           Margin="0,6,0,0"
+                                           HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <ScrollBar x:Name="VScroll"
+                           Grid.Row="1"
+                           Grid.Column="1"
+                           Width="16"
+                           Orientation="Vertical"
+                           Visibility="Hidden"
+                           Focusable="False"
+                           ValueChanged="ViewportScroll_Changed"/>
+
+                <ScrollBar x:Name="HScroll"
+                           Grid.Row="2"
+                           Height="17"
+                           Orientation="Horizontal"
+                           Visibility="Hidden"
+                           Focusable="False"
+                           ValueChanged="ViewportScroll_Changed"/>
+            </Grid>
+
+            <!-- Main width splitter -->
+            <GridSplitter Grid.Column="2"
+                          Style="{StaticResource VerticalSplitter}"
+                          ResizeDirection="Columns"
+                          ResizeBehavior="PreviousAndNext"/>
+
+            <!-- ================================================= -->
+            <!-- RIGHT INSPECTOR : files · labels · actions · display -->
+            <!-- ================================================= -->
+
+            <Grid Grid.Column="3"
+                  Background="{DynamicResource Panel}">
+
+                <Grid Margin="12,10,12,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="70"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Folder section -->
+                    <StackPanel x:Name="FolderPanel"
+                                Grid.Row="0"
+                                Visibility="Collapsed"
+                                Margin="0,0,0,10">
+
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <Trigger Property="Visibility" Value="Visible">
+                                        <Trigger.EnterActions>
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                     From="0" To="1" Duration="0:0:0.25"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </Trigger.EnterActions>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right"
+                                        Orientation="Horizontal">
+                                <Button x:Name="PrevImageButton"
+                                        Content="‹"
+                                        Width="26"
+                                        MinHeight="24"
+                                        Padding="0,0,0,2"
+                                        FontSize="14"
+                                        Click="PrevImage_Click"/>
+
+                                <Button x:Name="NextImageButton"
+                                        Content="›"
+                                        Width="26"
+                                        MinHeight="24"
+                                        Padding="0,0,0,2"
+                                        FontSize="14"
+                                        Click="NextImage_Click"
+                                        Margin="4,0,0,0"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="FolderText"
+                                       Text="ẢNH TRONG THƯ MỤC"
+                                       Style="{StaticResource Caption}"/>
+                        </DockPanel>
+
+                        <ListBox x:Name="FolderImages"
+                                 Height="96"
+                                 Style="{StaticResource ListChrome}"
+                                 SelectionChanged="FolderImages_SelectionChanged">
+
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock x:Name="Mark"
+                                                   Text="○"
+                                                   Width="20"
+                                                   Foreground="{DynamicResource Muted}"/>
+
+                                        <TextBlock Text="{Binding Caption}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding FilePath}"/>
+                                    </DockPanel>
+
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Completed}"
+                                                     Value="True">
+                                            <Setter TargetName="Mark"
+                                                    Property="Text"
+                                                    Value="✓"/>
+                                            <Setter TargetName="Mark"
+                                                    Property="Foreground"
+                                                    Value="{DynamicResource Green}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <WrapPanel Margin="0,8,0,0">
+                            <CheckBox x:Name="AutoSaveInput"
+                                      Content="Tự lưu"
+                                      IsChecked="True"
+                                      Click="AutoSave_Click"
+                                      Margin="0,0,14,0"/>
+
+                            <CheckBox x:Name="KeepPreviousInput"
+                                      Content="Giữ nhãn ảnh trước"/>
+                        </WrapPanel>
+
+                        <Button Content="✓  Đánh dấu xong"
+                                Click="MarkDone_Click"
+                                Margin="0,8,0,0"
+                                HorizontalContentAlignment="Center"/>
+
+                        <Border Height="1"
+                                Background="{DynamicResource LineSoft}"
+                                Margin="0,12,0,0"/>
+                    </StackPanel>
+
+                    <!-- Label heading -->
+                    <StackPanel Grid.Row="1"
+                                Margin="0,0,0,8">
+
+                        <DockPanel Margin="0,0,0,7">
+                            <ComboBox x:Name="ReviewFilter"
+                                      DockPanel.Dock="Right"
+                                      Width="112"
+                                      SelectedIndex="0"
+                                      SelectionChanged="Filter_Changed">
+                                <ComboBoxItem Content="Tất cả"/>
+                                <ComboBoxItem Content="Chưa duyệt"/>
+                                <ComboBoxItem Content="Đã duyệt"/>
+                            </ComboBox>
+
+                            <TextBlock x:Name="RowsTitle"
+                                       Text="NHÃN 0/0"
+                                       Style="{StaticResource Caption}"/>
+                        </DockPanel>
+
+                        <WrapPanel>
+                            <Button x:Name="SelectAllButton"
+                                    Content="Chọn tất cả"
+                                    Click="SelectAll_Click"
+                                    Margin="0,0,5,0"/>
+
+                            <Button x:Name="ClearSelectionButton"
+                                    Content="Bỏ chọn"
+                                    Click="ClearSelection_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Label list -->
+                    <local:LabelListBox x:Name="Rows"
+                                        Grid.Row="2"
+                                        MinHeight="70"
+                                        SelectionMode="Extended"
+                                        Style="{StaticResource ListChrome}"
+                                        SelectionChanged="Rows_SelectionChanged"
+                                        ToolTip="Kéo qua các dòng để chọn dải · Ctrl/Shift + click · Ctrl+A · Delete">
+
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+
+                                    <Border DockPanel.Dock="Left"
+                                            Width="3"
+                                            CornerRadius="1.5"
+                                            Margin="0,1,9,1"
+                                            Background="{Binding Id, Converter={StaticResource ObjectBrush}}"/>
+
+                                    <TextBlock x:Name="ReviewMark"
+                                               DockPanel.Dock="Right"
+                                               Text="Chưa duyệt"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource Muted}"/>
+
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   ToolTip="{Binding DisplayName}"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"/>
+
+                                        <StackPanel Orientation="Horizontal"
+                                                    TextBlock.FontSize="10.5"
+                                                    TextBlock.Foreground="{DynamicResource Muted}">
+
+                                            <TextBlock Text="{Binding KindName}"/>
+
+                                            <TextBlock Text="{Binding ClassId, StringFormat=' · ID {0}'}"/>
+
+                                            <TextBlock Text="{Binding Score, StringFormat=' · {0:P0}', TargetNullValue=''}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Reviewed}"
+                                                 Value="True">
+                                        <Setter TargetName="ReviewMark"
+                                                Property="Text"
+                                                Value="✓ Đã duyệt"/>
+                                        <Setter TargetName="ReviewMark"
+                                                Property="Foreground"
+                                                Value="{DynamicResource Green}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </local:LabelListBox>
+
+                    <!-- Label actions -->
+                    <Border Grid.Row="3"
+                            Background="{DynamicResource Panel2}"
+                            BorderBrush="{DynamicResource LineSoft}"
+                            BorderThickness="1"
+                            Padding="8"
+                            CornerRadius="6"
+                            Margin="0,8,0,0">
+
+                        <StackPanel>
+                            <TextBlock x:Name="SelectionText"
+                                       Text="Chưa chọn nhãn"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource Muted}"
+                                       Margin="2,0,0,8"/>
+
+                            <UniformGrid Columns="2">
+                                <Button x:Name="EditButton"
+                                        Content="Sửa hình"
+                                        Click="EditLabel_Click"
+                                        Margin="0,0,3,5"/>
+
+                                <Button x:Name="RenameButton"
+                                        Content="Đổi nhãn..."
+                                        Click="Rename_Click"
+                                        Margin="3,0,0,5"/>
+
+                                <Button x:Name="ReviewButton"
+                                        Content="Duyệt / bỏ duyệt"
+                                        Click="Review_Click"
+                                        Margin="0,0,3,0"/>
+
+                                <Button x:Name="DeleteButton"
+                                        Content="Xóa đã chọn"
+                                        Click="Delete_Click"
+                                        Foreground="{DynamicResource Danger}"
+                                        Margin="3,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Image display / tone -->
+                    <Expander x:Name="TonePanel"
+                              Grid.Row="4"
+                              Header="Hiển thị ảnh"
+                              Foreground="{DynamicResource TextMain}"
+                              IsEnabled="False"
+                              Margin="0,8,0,0"
+                              IsExpanded="False">
+
+                        <Border Background="{DynamicResource Panel2}"
+                                BorderBrush="{DynamicResource LineSoft}"
+                                BorderThickness="1"
+                                Padding="10,8"
+                                CornerRadius="6"
+                                Margin="0,4,0,0">
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="76"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="43"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="26"/>
+                                    <RowDefinition Height="26"/>
+                                    <RowDefinition Height="26"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Text="Độ sáng"
+                                           Style="{StaticResource Caption}"/>
+
+                                <Slider x:Name="BrightnessInput"
+                                        Grid.Column="1"
+                                        Minimum="-100"
+                                        Maximum="100"
+                                        Value="0"
+                                        ValueChanged="Tone_Changed"/>
+
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Value, ElementName=BrightnessInput, StringFormat=0}"
+                                           Style="{StaticResource Caption}"
+                                           TextAlignment="Right"/>
+
+                                <TextBlock Grid.Row="1"
+                                           Text="Tương phản"
+                                           Style="{StaticResource Caption}"/>
+
+                                <Slider x:Name="ContrastInput"
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        Minimum="25"
+                                        Maximum="300"
+                                        Value="100"
+                                        ValueChanged="Tone_Changed"/>
+
+                                <TextBlock Grid.Row="1"
+                                           Grid.Column="2"
+                                           Text="{Binding Value, ElementName=ContrastInput, StringFormat='{}{0:0}%'}"
+                                           Style="{StaticResource Caption}"
+                                           TextAlignment="Right"/>
+
+                                <TextBlock Grid.Row="2"
+                                           Text="Gamma"
+                                           Style="{StaticResource Caption}"/>
+
+                                <Slider x:Name="GammaInput"
+                                        Grid.Row="2"
+                                        Grid.Column="1"
+                                        Minimum=".25"
+                                        Maximum="3"
+                                        Value="1"
+                                        ValueChanged="Tone_Changed"/>
+
+                                <TextBlock Grid.Row="2"
+                                           Grid.Column="2"
+                                           Text="{Binding Value, ElementName=GammaInput, StringFormat=0.00}"
+                                           Style="{StaticResource Caption}"
+                                           TextAlignment="Right"/>
+
+                                <DockPanel Grid.Row="3"
+                                           Grid.ColumnSpan="3"
+                                           Margin="0,8,0,0">
+
+                                    <Button DockPanel.Dock="Right"
+                                            Content="Reset"
+                                            Click="ResetTone_Click"
+                                            Margin="8,0,0,0"/>
+
+                                    <CheckBox x:Name="UseToneInput"
+                                              Content="Áp dụng khi xem"
+                                              IsChecked="True"
+                                              Click="ToneToggle_Click"/>
+                                </DockPanel>
+                            </Grid>
+                        </Border>
+                    </Expander>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- ================================================= -->
+        <!-- STATUS BAR -->
+        <!-- ================================================= -->
+
+        <Border Grid.Row="3"
+                Background="{DynamicResource Panel}"
+                BorderBrush="{DynamicResource LineSoft}"
+                BorderThickness="0,1,0,0"
+                Padding="12,0">
+
+            <DockPanel LastChildFill="True">
+
+                <TextBlock DockPanel.Dock="Right"
+                           VerticalAlignment="Center"
+                           FontSize="11"
+                           Foreground="{DynamicResource Muted}"
+                           Margin="14,0,0,0">
+                    <Run Text="Phát triển bởi "/><Run Text="enteesee"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Accent}"/>
+                </TextBlock>
+
+                <ProgressBar x:Name="RunProgress"
+                             DockPanel.Dock="Right"
+                             Width="90"
+                             Height="5"
+                             Visibility="Collapsed"
+                             Margin="10,0,0,0"/>
+
+                <TextBlock x:Name="StatusText"
+                           Text="Mở ảnh hoặc thư mục để bắt đầu."
+                           Foreground="{DynamicResource Muted}"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
