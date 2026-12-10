@@ -60,10 +60,16 @@ public partial class MainWindow : Window
         View.PixelHudChanged += text => PixelText.Text = text;
         View.SelectionChanged += OnCanvasSelectionChanged;
         View.AnnotationCreated += OnCanvasAnnotationCreated;
+        View.AnnotationsCreated += OnCanvasAnnotationsCreated;
         View.AnnotationEditStarted += OnCanvasAnnotationEditStarted;
         View.AnnotationModified += OnCanvasAnnotationModified;
         View.PredictRegionChanged += OnCanvasPredictRegionChanged;
         View.AnnotationDoubleClicked += OnCanvasAnnotationDoubleClicked;
+        View.BrushMaskStateChanged += OnCanvasBrushMaskStateChanged;
+        View.StatusMessageRequested += SetStatus;
+
+        View.BrushSize = BrushSizeSlider.Value;
+        BrushSizeText.Text = $"{BrushSizeSlider.Value:0} px";
 
         _isReady = true;
 
@@ -88,6 +94,8 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0)
             return;
 
+        if (View.HasBrushMask)
+            View.CommitBrushMask();
         SaveCurrentImageSidecarIfAutoSave();
 
         _currentFolderPath = Path.GetDirectoryName(dlg.FileNames[0]);
@@ -130,6 +138,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (View.HasBrushMask)
+            View.CommitBrushMask();
         SaveCurrentImageSidecarIfAutoSave();
 
         _currentFolderPath = folderPath;
@@ -288,6 +298,8 @@ public partial class MainWindow : Window
 
         try
         {
+            if (View.HasBrushMask)
+                View.CommitBrushMask();
             SyncToneConfigFromSliders();
             var data = new ProjectData
             {
@@ -359,7 +371,11 @@ public partial class MainWindow : Window
 
         var prevImage = _currentImage;
         if (prevImage != null && prevImage != _images[index])
+        {
+            if (View.HasBrushMask)
+                View.CommitBrushMask();
             SaveCurrentImageSidecarIfAutoSave();
+        }
 
         var target = _images[index];
         if (!File.Exists(target.FilePath))
@@ -571,24 +587,41 @@ public partial class MainWindow : Window
 
     private void OnCanvasAnnotationCreated(AnnotationItem item)
     {
-        if (_currentImage == null) return;
+        AddCreatedAnnotations(new[] { item });
+    }
+
+    private void OnCanvasAnnotationsCreated(IReadOnlyList<AnnotationItem> items)
+    {
+        AddCreatedAnnotations(items);
+    }
+
+    private void AddCreatedAnnotations(IReadOnlyList<AnnotationItem> items)
+    {
+        if (_currentImage == null || items.Count == 0) return;
 
         RecordUndoSnapshot();
-        _currentImage.Annotations.Add(item);
+        var createdIds = new List<string>(items.Count);
+        foreach (var item in items)
+        {
+            _currentImage.Annotations.Add(item);
+            createdIds.Add(item.Id);
+        }
         _currentImage.RefreshCaption();
         _isDirty = true;
 
         RecalculateOverlapWarnings();
         RefreshLabelList();
-        SelectAnnotationsByIds(new[] { item.Id });
+        SelectAnnotationsByIds(createdIds);
 
         // For OBB, immediately switch to Select so user can rotate via handle if desired
-        if (item.Kind == AnnotationKind.Obb)
+        if (items.Count == 1 && items[0].Kind == AnnotationKind.Obb)
             SelectTool(CanvasTool.Select);
 
         SaveCurrentImageSidecarIfAutoSave();
         UpdateUiState();
-        SetStatus($"Đã tạo nhãn {item.KindName}: {item.DisplayName}");
+        SetStatus(items.Count == 1
+            ? $"Đã tạo nhãn {items[0].KindName}: {items[0].DisplayName}"
+            : $"Đã tạo {items.Count} nhãn Polygon: {items[0].DisplayName}");
     }
 
     private void OnCanvasAnnotationEditStarted()
@@ -599,8 +632,10 @@ public partial class MainWindow : Window
     private void OnCanvasAnnotationModified()
     {
         if (_currentImage == null) return;
+        _currentImage.RefreshCaption();
         _isDirty = true;
         RecalculateOverlapWarnings();
+        RefreshLabelList();
         View.InvalidateVisual();
         SaveCurrentImageSidecarIfAutoSave();
         UpdateUiState();
@@ -916,7 +951,9 @@ public partial class MainWindow : Window
 
     private void SelectTool(CanvasTool tool)
     {
+        bool hadMaskBeforeSwitch = View.HasBrushMask;
         View.ActiveTool = tool;
+        bool committedOnSwitch = hadMaskBeforeSwitch && !View.HasBrushMask;
         string tagStr = tool.ToString();
 
         foreach (var child in ToolRail.Children)
@@ -932,11 +969,116 @@ public partial class MainWindow : Window
             CanvasTool.Rect => "Vẽ Box · Kéo để tạo hộp chữ nhật (+ Shift hình vuông)",
             CanvasTool.Obb => "Vẽ Box xoay (OBB) · Kéo tạo hộp rồi kéo tay cầm tròn để xoay",
             CanvasTool.Polygon => "Vẽ Polygon · Click thêm đỉnh, Enter / double-click kết thúc, Esc hủy",
+            CanvasTool.Brush => "Cọ vẽ (Polygon) · Tô nhiều nét, chuyển E để tẩy, Enter / double-click chốt, Esc hủy",
+            CanvasTool.Pen => "Bút vẽ tự do (Polygon) · Kéo vẽ viền kín, thả chuột tự trích polygon",
+            CanvasTool.Eraser => "Tẩy · Tẩy vùng cọ đang vẽ hoặc tẩy cắt trực tiếp nhãn Polygon có sẵn",
             CanvasTool.Point => "Đánh dấu Điểm · Click lên ảnh để tạo điểm",
             CanvasTool.Line => "Vẽ Đường (Polyline) · Click thêm đỉnh, Enter / double-click kết thúc",
             CanvasTool.Region => "Vẽ Vùng Predict (ROI) · Kéo vùng cần suy luận trên ảnh",
             _ => string.Empty
         };
+
+        UpdateBrushOptionsBar();
+
+        if (!committedOnSwitch)
+        {
+            switch (tool)
+            {
+                case CanvasTool.Brush:
+                    SetStatus("Cọ vẽ (B): Kéo tô vùng (tích lũy nhiều nét) · Nhấn E để tẩy trước khi chốt · Enter / Double-click / \"Chốt polygon\" để tạo Polygon · Esc để hủy · [ / ] đổi cỡ.");
+                    break;
+                case CanvasTool.Pen:
+                    SetStatus("Bút tự do (N): Kéo vẽ đường viền kín theo chuột, thả chuột để tự động trích Polygon · Esc để hủy nét đang vẽ.");
+                    break;
+                case CanvasTool.Eraser:
+                    SetStatus(View.HasBrushMask
+                        ? "Tẩy (E): Kéo để tẩy vùng tô cọ hiện tại · Nhấn B tô tiếp, Enter / \"Chốt polygon\" để chốt, Esc để hủy · [ / ] đổi cỡ."
+                        : "Tẩy (E): Kéo qua nhãn Polygon có sẵn để tẩy cắt (chỉ áp dụng cho Polygon) · [ / ] đổi cỡ.");
+                    break;
+            }
+        }
+    }
+
+    private void UpdateBrushOptionsBar()
+    {
+        if (!_isReady) return;
+
+        var tool = View.ActiveTool;
+        bool hasMask = View.HasBrushMask;
+        bool showBar = tool is CanvasTool.Brush or CanvasTool.Pen or CanvasTool.Eraser || hasMask;
+        BrushOptionsBar.Visibility = showBar ? Visibility.Visible : Visibility.Collapsed;
+        if (!showBar) return;
+
+        bool showSize = tool is CanvasTool.Brush or CanvasTool.Eraser;
+        BrushSizeControls.Visibility = showSize ? Visibility.Visible : Visibility.Collapsed;
+        BrushSizeLabel.Text = tool == CanvasTool.Eraser ? "CỠ TẨY" : "CỠ CỌ";
+
+        bool showMaskActions = tool == CanvasTool.Brush || hasMask;
+        BrushMaskActions.Visibility = showMaskActions ? Visibility.Visible : Visibility.Collapsed;
+        CommitMaskButton.IsEnabled = hasMask;
+        CancelMaskButton.IsEnabled = hasMask;
+
+        ToolOptionsHint.Text = tool switch
+        {
+            CanvasTool.Brush => hasMask
+                ? "Enter / Double-click hoặc \"Chốt polygon\" để chốt · E để tẩy · Esc hủy · [ / ] đổi cỡ"
+                : "Kéo tô nhiều nét trên ảnh · E để tẩy trước khi chốt · [ / ] đổi cỡ cọ",
+            CanvasTool.Eraser => hasMask
+                ? "Đang tẩy trên vùng tô cọ · B tô tiếp · Enter chốt polygon · Esc hủy · [ / ] đổi cỡ"
+                : "Kéo qua nhãn Polygon có sẵn để tẩy cắt (chỉ tác dụng lên Polygon) · [ / ] đổi cỡ",
+            CanvasTool.Pen => "Kéo vẽ đường viền tự do · Thả chuột tự khép kín và trích xuất Polygon (tự xử lý nét tự cắt)",
+            _ => hasMask
+                ? "Đang có vùng tô cọ chưa chốt · Enter để chốt polygon · Esc hủy"
+                : string.Empty
+        };
+    }
+
+    private void OnCanvasBrushMaskStateChanged(bool hasMask)
+    {
+        UpdateBrushOptionsBar();
+    }
+
+    private void BrushSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        double sz = Math.Round(BrushSizeSlider.Value);
+        View.BrushSize = sz;
+        BrushSizeText.Text = $"{sz:0} px";
+    }
+
+    private void AdjustBrushSize(int direction)
+    {
+        double cur = BrushSizeSlider.Value;
+        double step = cur switch
+        {
+            <= 10 => 1,
+            <= 30 => 2,
+            <= 80 => 4,
+            _ => 8
+        };
+        if (direction < 0 && cur is > 10 and <= 12) step = 1;
+        double next = Math.Clamp(Math.Round(cur + direction * step), BrushSizeSlider.Minimum, BrushSizeSlider.Maximum);
+        BrushSizeSlider.Value = next;
+        View.BrushSize = next;
+        BrushSizeText.Text = $"{next:0} px";
+
+        string kind = View.ActiveTool == CanvasTool.Eraser ? "tẩy" : "cọ";
+        SetStatus($"Kích thước {kind}: {next:0} px");
+    }
+
+    private void CommitMask_Click(object sender, RoutedEventArgs e)
+    {
+        if (View.HasBrushMask)
+            View.CommitBrushMask();
+    }
+
+    private void CancelMask_Click(object sender, RoutedEventArgs e)
+    {
+        if (View.HasBrushMask)
+        {
+            View.CancelBrushMask();
+            SetStatus("Đã hủy vùng tô cọ.");
+        }
     }
 
     private void SnapEdges_Click(object sender, RoutedEventArgs e)
@@ -1442,6 +1584,8 @@ public partial class MainWindow : Window
         }
 
         if (sender is not Button btn || btn.Tag is not string format) return;
+        if (View.HasBrushMask)
+            View.CommitBrushMask();
         bool reviewedOnly = ReviewedOnlyInput.IsChecked == true;
 
         try
@@ -1575,12 +1719,25 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Enter:
-                if (View.HasActiveDraft && View.FinishPolygonOrLine())
+                if (View.HasBrushMask)
+                {
+                    View.CommitBrushMask();
                     e.Handled = true;
+                }
+                else if (View.HasActiveDraft && View.FinishPolygonOrLine())
+                {
+                    e.Handled = true;
+                }
                 break;
 
             case Key.Escape:
-                if (View.HasActiveDraft)
+                if (View.HasBrushMask)
+                {
+                    View.CancelBrushMask();
+                    SetStatus("Đã hủy vùng tô cọ.");
+                    e.Handled = true;
+                }
+                else if (View.HasActiveDraft)
                 {
                     View.CancelDraft();
                     SetStatus("Đã hủy nét vẽ đang dở.");
@@ -1618,9 +1775,22 @@ public partial class MainWindow : Window
             case Key.W: SelectTool(CanvasTool.Rect); e.Handled = true; break;
             case Key.R: SelectTool(CanvasTool.Obb); e.Handled = true; break;
             case Key.P: SelectTool(CanvasTool.Polygon); e.Handled = true; break;
+            case Key.B: SelectTool(CanvasTool.Brush); e.Handled = true; break;
+            case Key.N: SelectTool(CanvasTool.Pen); e.Handled = true; break;
+            case Key.E: SelectTool(CanvasTool.Eraser); e.Handled = true; break;
             case Key.L: SelectTool(CanvasTool.Line); e.Handled = true; break;
             case Key.K: SelectTool(CanvasTool.Point); e.Handled = true; break;
             case Key.G: SelectTool(CanvasTool.Region); e.Handled = true; break;
+
+            case Key.OemOpenBrackets:
+                AdjustBrushSize(-1);
+                e.Handled = true;
+                break;
+
+            case Key.OemCloseBrackets:
+                AdjustBrushSize(1);
+                e.Handled = true;
+                break;
 
             case Key.A:
             case Key.Left:
@@ -1741,6 +1911,9 @@ public partial class MainWindow : Window
             _predictCts?.Cancel();
         }
 
+        if (View.HasBrushMask)
+            View.CommitBrushMask();
+
         if (_currentImage != null && AutoSaveInput.IsChecked == true)
         {
             SaveCurrentImageSidecarIfAutoSave();
@@ -1762,6 +1935,7 @@ public partial class MainWindow : Window
                 SaveProject(forcePromptPath: string.IsNullOrWhiteSpace(_projectFilePath));
         }
 
+        View.DisposeResources();
         _predictCts?.Dispose();
         _currentMat?.Dispose();
         _onnxService.Dispose();
