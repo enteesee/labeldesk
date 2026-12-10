@@ -31,6 +31,9 @@ public enum CanvasTool
     Rect,
     Obb,
     Polygon,
+    Brush,
+    Pen,
+    Eraser,
     Point,
     Line,
     Region
