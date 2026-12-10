@@ -8,6 +8,13 @@ using System.Text.Json.Serialization;
 
 namespace LabelDesk.Models;
 
+public enum ExportMode
+{
+    Labelme,
+    Yolo,
+    Coco
+}
+
 public enum AnnotationKind
 {
     Rect,
@@ -105,7 +112,7 @@ public class AnnotationItem : INotifyPropertyChanged
 {
     private string _id = Guid.NewGuid().ToString("N");
     private int _classId;
-    private string _className = "object";
+    private string _className = string.Empty;
     private AnnotationKind _kind = AnnotationKind.Rect;
     private AnnotationSource _source = AnnotationSource.Manual;
     private double _x;
@@ -116,8 +123,10 @@ public class AnnotationItem : INotifyPropertyChanged
     private List<ImagePoint> _points = new();
     private float? _score;
     private bool _reviewed;
+    private bool _isHidden;
     private bool _overlapWarning;
     private double _maxOverlapIoU;
+    private string _qualityWarning = string.Empty;
 
     public string Id
     {
@@ -235,6 +244,44 @@ public class AnnotationItem : INotifyPropertyChanged
     }
 
     [JsonIgnore]
+    public bool IsHidden
+    {
+        get => _isHidden;
+        set
+        {
+            if (_isHidden != value)
+            {
+                _isHidden = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(VisibilityGlyph));
+                OnPropertyChanged(nameof(RowOpacity));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public string VisibilityGlyph => _isHidden ? "◌" : "◉";
+
+    [JsonIgnore]
+    public double RowOpacity => _isHidden ? 0.48 : 1.0;
+
+    [JsonIgnore]
+    public string QualityWarning
+    {
+        get => _qualityWarning;
+        set
+        {
+            string v = value ?? string.Empty;
+            if (_qualityWarning != v)
+            {
+                _qualityWarning = v;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(OverlapBadge));
+            }
+        }
+    }
+
+    [JsonIgnore]
     public bool OverlapWarning
     {
         get => _overlapWarning;
@@ -279,7 +326,18 @@ public class AnnotationItem : INotifyPropertyChanged
     };
 
     [JsonIgnore]
-    public string OverlapBadge => OverlapWarning ? $"⚠ Trùng IoU {MaxOverlapIoU:P0}" : string.Empty;
+    public string OverlapBadge
+    {
+        get
+        {
+            var parts = new List<string>(2);
+            if (OverlapWarning)
+                parts.Add($"⚠ Trùng IoU {MaxOverlapIoU:P0}");
+            if (!string.IsNullOrEmpty(QualityWarning))
+                parts.Add($"⚠ {QualityWarning}");
+            return string.Join(" · ", parts);
+        }
+    }
 
     [JsonIgnore]
     public string KindName => Kind switch
@@ -384,8 +442,10 @@ public class AnnotationItem : INotifyPropertyChanged
             Points = Points.Select(p => p.Clone()).ToList(),
             Score = Score,
             Reviewed = Reviewed,
+            IsHidden = IsHidden,
             OverlapWarning = OverlapWarning,
-            MaxOverlapIoU = MaxOverlapIoU
+            MaxOverlapIoU = MaxOverlapIoU,
+            QualityWarning = QualityWarning
         };
     }
 
@@ -551,28 +611,4 @@ public class ToneConfig
 
     public bool IsNeutral =>
         !Enabled || (Math.Abs(Brightness) < 0.01 && Math.Abs(Contrast - 100.0) < 0.01 && Math.Abs(Gamma - 1.0) < 0.005);
-}
-
-public class ProjectData
-{
-    public int Version { get; set; } = 1;
-    public string? FolderPath { get; set; }
-    public string? ActiveImagePath { get; set; }
-    public string? ModelPath { get; set; }
-    public int NextClassId { get; set; } = 1;
-    public List<LabelClass> Classes { get; set; } = new();
-    public List<ImageEntry> Images { get; set; } = new();
-    public PredictConfig PredictSettings { get; set; } = new();
-    public ToneConfig ToneSettings { get; set; } = new();
-}
-
-public class ImageSidecarData
-{
-    public int Version { get; set; } = 1;
-    public string ImageFileName { get; set; } = string.Empty;
-    public int Width { get; set; }
-    public int Height { get; set; }
-    public bool Completed { get; set; }
-    public List<LabelClass> Classes { get; set; } = new();
-    public List<AnnotationItem> Annotations { get; set; } = new();
 }
