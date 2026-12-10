@@ -16,6 +16,9 @@
     - **Box** (hình chữ nhật)
     - **Box xoay (OBB)** với tay cầm xoay trực tiếp (giữ `Shift` xoay theo bước 15°) và nhập góc chính xác
     - **Polygon** (nhấn `Enter` hoặc double-click để kết thúc, `Backspace` xóa đỉnh cuối, `Esc` hủy; double-click cạnh để chèn đỉnh, chuột phải đỉnh để xóa)
+    - **Cọ vẽ (Brush — `B`)**: tô vùng bằng cọ tròn (hiển thị lớp phủ bán trong suốt theo màu lớp), tích lũy nhiều nét tô trên mask tạm để có thể chuyển sang Tẩy (`E`) chỉnh sửa trước khi chốt; nhấn `Enter`, double-click, bấm **Chốt polygon**, hoặc chuyển sang công cụ khác để trích xuất **đường viền ngoài (outer contour)** thành nhãn **Polygon** chuẩn (`Esc` để hủy vùng tô). Không lưu raster mask; bỏ qua lỗ rỗng bên trong (chỉ lấy đường viền ngoài).
+    - **Bút vẽ tự do (Pen — `N`)**: kéo vẽ đường viền tự do theo chuột; khi thả chuột tự động khép kín và trích xuất đường viền thành nhãn **Polygon** (hỗ trợ cả nét vẽ tự cắt nhau qua cùng pipeline trích contour).
+    - **Tẩy (Eraser — `E`)**: tẩy phần vùng tô cọ đang vẽ dở; nếu không có vùng cọ đang vẽ, kéo trực tiếp qua nhãn **Polygon** có sẵn để tẩy cắt (tự động cập nhật đỉnh, tách thành nhiều Polygon nếu bị cắt đôi, hoặc xóa nếu bị tẩy hết — an toàn, chỉ tác dụng lên Polygon). Điều chỉnh kích thước Cọ/Tẩy (`2–200 px` ảnh) bằng thanh trượt hoặc phím `[` / `]`.
     - **Đường (Polyline)** và **Điểm (Point)**
   - Kéo di chuyển, kéo 8 handle đổi kích thước, giữ `Shift` khóa tỉ lệ khi resize, **Snap vào cạnh ảnh**, **Nhân bản nhãn (`Ctrl+D`)**, chọn tất cả/bỏ chọn, **Undo / Redo** đầy đủ.
   - **Cảnh báo nhãn trùng IoU cao** (tự đánh dấu các cặp nhãn có IoU ≥ 80%).
@@ -94,6 +97,10 @@ dotnet publish src/LabelDesk/LabelDesk.csproj -c Release -r win-x64 --self-conta
 | `W` | Vẽ Box (hình chữ nhật) |
 | `R` | Vẽ Box xoay (OBB) |
 | `P` | Vẽ Polygon (`Enter` / double-click kết thúc, `Esc` hủy) |
+| `B` | Cọ vẽ vùng -> Polygon (`Enter` / double-click / nút **Chốt polygon** để chốt, `Esc` hủy) |
+| `N` | Bút vẽ tự do -> Polygon (kéo viền kín, thả chuột tự tạo Polygon) |
+| `E` | Tẩy vùng cọ đang vẽ hoặc tẩy cắt trực tiếp nhãn Polygon có sẵn |
+| `[` / `]` | Giảm / tăng kích thước Cọ & Tẩy (`2–200 px`) |
 | `L` | Vẽ Đường (Polyline) |
 | `K` | Đánh dấu Điểm (Point) |
 | `G` | Vẽ Vùng Predict (ROI) |
