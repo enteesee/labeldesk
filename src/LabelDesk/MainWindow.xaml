@@ -3,8 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:LabelDesk"
         Title="LabelDesk"
+        Icon="pack://application:,,,/Assets/LabelDesk.ico"
         Width="1480" Height="920"
-        MinWidth="1120" MinHeight="660"
+        MinWidth="1120" MinHeight="680"
         Background="{DynamicResource AppBg}"
         Foreground="{DynamicResource TextMain}"
         FontFamily="Segoe UI Variable Text, Segoe UI"
@@ -13,6 +14,9 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Ideal"
+        AllowDrop="True"
+        DragOver="Window_DragOver"
+        Drop="Window_Drop"
         ToolTipService.InitialShowDelay="400"
         ToolTipService.ShowDuration="12000"
         PreviewKeyDown="Window_PreviewKeyDown"
@@ -25,7 +29,7 @@
                 <Storyboard>
                     <DoubleAnimation Storyboard.TargetName="AppRoot"
                                      Storyboard.TargetProperty="Opacity"
-                                     From="0" To="1" Duration="0:0:0.22">
+                                     From="0" To="1" Duration="0:0:0.20">
                         <DoubleAnimation.EasingFunction>
                             <CubicEase EasingMode="EaseOut"/>
                         </DoubleAnimation.EasingFunction>
@@ -37,8 +41,8 @@
 
     <Grid x:Name="AppRoot" Background="{DynamicResource AppBg}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48"/>
-            <RowDefinition Height="44"/>
+            <RowDefinition Height="46"/>
+            <RowDefinition Height="42"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="26"/>
         </Grid.RowDefinitions>
@@ -61,42 +65,68 @@
 
                     <CheckBox x:Name="ReviewedOnlyInput"
                               Content="Chỉ xuất nhãn đã duyệt"
+                              Click="ReviewedOnly_Click"
                               Margin="0,0,12,0"/>
 
                     <Border Width="1"
                             Height="18"
-                            Background="{DynamicResource Line}"
+                            Background="{DynamicResource LineSoft}"
                             Margin="0,0,12,0"/>
 
-                    <TextBlock Text="XUẤT"
+                    <TextBlock Text="MODE XUẤT"
                                Style="{StaticResource Caption}"
                                Margin="0,0,8,0"/>
 
-                    <Button Content="Labelme JSON"
-                            Tag="labelme"
-                            Click="Export_Click"
-                            Margin="0,0,5,0"
-                            ToolTip="Xuất file Labelme JSON (shape thật)"/>
+                    <Border Background="{DynamicResource InputBg}"
+                            BorderBrush="{DynamicResource LineSoft}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Padding="2"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ExportModeLabelme"
+                                         Content="Labelme"
+                                         GroupName="ExportMode"
+                                         Style="{StaticResource SegmentedRadio}"
+                                         Tag="Labelme"
+                                         IsChecked="True"
+                                         Checked="ExportMode_Checked"
+                                         Margin="0,0,2,0"
+                                         ToolTip="Mode Labelme JSON: mỗi ảnh lưu file &lt;tên ảnh&gt;.json cạnh ảnh (giữ đủ shape thật)"/>
+                            <RadioButton x:Name="ExportModeYolo"
+                                         Content="YOLO TXT"
+                                         GroupName="ExportMode"
+                                         Style="{StaticResource SegmentedRadio}"
+                                         Tag="Yolo"
+                                         Checked="ExportMode_Checked"
+                                         Margin="0,0,2,0"
+                                         ToolTip="Mode YOLO TXT: mỗi ảnh lưu file &lt;tên ảnh&gt;.txt + classes.txt cạnh ảnh; Xuất tạo đủ labels/, classes.txt, data.yaml"/>
+                            <RadioButton x:Name="ExportModeCoco"
+                                         Content="COCO"
+                                         GroupName="ExportMode"
+                                         Style="{StaticResource SegmentedRadio}"
+                                         Tag="Coco"
+                                         Checked="ExportMode_Checked"
+                                         ToolTip="Mode COCO JSON: tự lưu file annotations_coco.json cạnh thư mục ảnh"/>
+                        </StackPanel>
+                    </Border>
 
-                    <Button Content="YOLO TXT"
-                            Tag="yolo"
+                    <Button x:Name="ExportButton"
+                            Content="Xuất"
+                            Style="{StaticResource Primary}"
+                            MinWidth="66"
                             Click="Export_Click"
-                            Margin="0,0,5,0"
-                            ToolTip="Xuất YOLO TXT kèm classes.txt và data.yaml"/>
-
-                    <Button Content="COCO JSON"
-                            Tag="coco"
-                            Click="Export_Click"
-                            ToolTip="Xuất file COCO annotations JSON"/>
+                            ToolTip="Xuất toàn bộ nhãn theo mode đang chọn"/>
 
                     <Border Width="1"
                             Height="18"
-                            Background="{DynamicResource Line}"
-                            Margin="12,0"/>
+                            Background="{DynamicResource LineSoft}"
+                            Margin="10,0"/>
 
                     <Button x:Name="ThemeButton"
                             Content="☾  Tối"
-                            MinWidth="76"
+                            Style="{StaticResource ToolbarButton}"
+                            MinWidth="74"
                             Click="Theme_Click"
                             ToolTip="Đổi giao diện sáng / tối"/>
                 </StackPanel>
@@ -104,61 +134,57 @@
                 <StackPanel Orientation="Horizontal"
                             VerticalAlignment="Center">
 
-                    <Border Width="28"
-                            Height="28"
-                            CornerRadius="7"
-                            Background="{DynamicResource Accent}"
-                            Margin="0,0,10,0">
-                        <Viewbox Width="18" Height="18">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="M3,8 L3,3 L8,3 M16,3 L21,3 L21,8 M21,16 L21,21 L16,21 M8,21 L3,21 L3,16"
-                                      Stroke="{DynamicResource OnAccent}"
-                                      StrokeThickness="2.2"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"/>
-                                <Path Data="M12,7.5 L16.5,12 L12,16.5 L7.5,12 Z"
-                                      Fill="{DynamicResource OnAccent}"/>
-                            </Canvas>
-                        </Viewbox>
-                    </Border>
+                    <Button Style="{StaticResource QuietButton}"
+                            Padding="4,2"
+                            Margin="0,0,8,0"
+                            Click="About_Click"
+                            ToolTip="Giới thiệu LabelDesk &amp; đường dẫn cấu hình">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="pack://application:,,,/Assets/logo-256.png"
+                                   Width="28"
+                                   Height="28"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="0,0,8,0"/>
 
-                    <StackPanel VerticalAlignment="Center"
-                                Margin="0,0,14,0">
-                        <TextBlock Text="LabelDesk"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextMain}"/>
-                        <TextBlock Text="IMAGE ANNOTATION"
-                                   FontSize="8"
-                                   Foreground="{DynamicResource Muted}"/>
-                    </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="LabelDesk"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMain}"/>
+                                <TextBlock Text="IMAGE ANNOTATION"
+                                           FontSize="8.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Muted}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
 
                     <Border Width="1"
                             Height="18"
-                            Background="{DynamicResource Line}"
-                            Margin="0,0,12,0"/>
+                            Background="{DynamicResource LineSoft}"
+                            Margin="0,0,10,0"/>
 
                     <Button Content="Mở ảnh"
+                            Style="{StaticResource ToolbarButton}"
                             Click="OpenImage_Click"
-                            Margin="0,0,5,0"/>
+                            Margin="0,0,4,0"/>
 
                     <Button Content="Mở thư mục"
+                            Style="{StaticResource ToolbarButton}"
                             Click="OpenFolder_Click"
-                            Margin="0,0,5,0"/>
+                            Margin="0,0,4,0"/>
 
-                    <Button Content="Mở project"
-                            Click="OpenProject_Click"
-                            Margin="0,0,5,0"/>
-
-                    <Button Content="Lưu project"
+                    <Button x:Name="SaveLabelsButton"
+                            Content="Lưu nhãn"
+                            Style="{StaticResource ToolbarButton}"
                             Click="Save_Click"
-                            Margin="0,0,5,0"
-                            ToolTip="Lưu project JSON (Ctrl+S)"/>
+                            Margin="0,0,4,0"
+                            ToolTip="Lưu file nhãn ảnh hiện tại theo mode đang chọn (Ctrl+S)"/>
 
                     <Button Content="Thống kê"
+                            Style="{StaticResource ToolbarButton}"
                             Click="Stats_Click"
-                            ToolTip="Xem thống kê số ảnh, phân bố lớp và tiến độ duyệt"/>
+                            ToolTip="Xem thống kê số ảnh, phân bố lớp, tiến độ duyệt và kiểm tra chất lượng nhãn"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -186,14 +212,14 @@
 
                     <TextBox x:Name="SizeInput"
                              Text="Auto"
-                             Width="58"
-                             Height="27"
+                             Width="56"
+                             Height="28"
                              HorizontalContentAlignment="Center"
                              ToolTip="Dùng lúc import model. Auto lấy shape cố định hoặc 640 nếu input động."/>
 
                     <Border Width="1"
                             Height="18"
-                            Background="{DynamicResource Line}"
+                            Background="{DynamicResource LineSoft}"
                             Margin="10,0"/>
 
                     <CheckBox x:Name="TileInput"
@@ -205,6 +231,7 @@
 
                     <Button x:Name="PredictSettingsButton"
                             Content="Cấu hình predict..."
+                            Style="{StaticResource ToolbarButton}"
                             IsEnabled="False"
                             Click="PredictSettings_Click"
                             Margin="0,0,10,0"
@@ -219,20 +246,22 @@
 
                     <Border Width="1"
                             Height="18"
-                            Background="{DynamicResource Line}"
+                            Background="{DynamicResource LineSoft}"
                             Margin="10,0"/>
 
                     <Button x:Name="CancelButton"
                             Content="Hủy"
+                            Style="{StaticResource ToolbarButton}"
                             IsEnabled="False"
                             Click="Cancel_Click"
-                            Margin="0,0,5,0"/>
+                            Margin="0,0,4,0"/>
 
                     <Button x:Name="BatchPredictButton"
                             Content="Batch thư mục"
+                            Style="{StaticResource ToolbarButton}"
                             IsEnabled="False"
                             Click="BatchPredict_Click"
-                            Margin="0,0,5,0"
+                            Margin="0,0,4,0"
                             ToolTip="Chạy predict tự động cho toàn bộ ảnh trong thư mục"/>
 
                     <Button x:Name="PredictButton"
@@ -249,21 +278,22 @@
                     <Button x:Name="ImportButton"
                             DockPanel.Dock="Left"
                             Content="Import model"
+                            Style="{StaticResource ToolbarButton}"
                             Click="ImportModel_Click"
-                            Margin="0,0,10,0"
+                            Margin="0,0,8,0"
                             ToolTip="Nạp file model ONNX (mặc định NHWC, tự nhận diện NCHW)"/>
 
                     <Border Background="{DynamicResource InputBg}"
                             BorderBrush="{DynamicResource LineSoft}"
                             BorderThickness="1"
-                            CornerRadius="4"
+                            CornerRadius="6"
                             Height="28"
                             Padding="10,0">
                         <DockPanel LastChildFill="True">
                             <TextBlock Text="MODEL"
                                        DockPanel.Dock="Left"
                                        Style="{StaticResource Caption}"
-                                       Margin="0,0,9,0"/>
+                                       Margin="0,0,8,0"/>
 
                             <TextBlock x:Name="ModelText"
                                        Text="Chưa nạp model"
@@ -283,13 +313,13 @@
 
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="58"/>
+                <ColumnDefinition Width="56"/>
                 <ColumnDefinition Width="*"
                                   MinWidth="360"/>
                 <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="324"
-                                  MinWidth="280"
-                                  MaxWidth="500"/>
+                <ColumnDefinition Width="328"
+                                  MinWidth="288"
+                                  MaxWidth="480"/>
             </Grid.ColumnDefinitions>
 
             <!-- ================================================= -->
@@ -329,7 +359,7 @@
                             <Path Width="18" Height="18"
                                   Stretch="Uniform"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.5"
+                                  StrokeThickness="1.6"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
                                   StrokeLineJoin="Round"
@@ -338,17 +368,17 @@
 
                         <Border Height="1"
                                 Width="24"
-                                Background="{DynamicResource Line}"
+                                Background="{DynamicResource LineSoft}"
                                 Margin="0,8"/>
 
                         <Button Tag="Rect"
                                 Style="{StaticResource Tool}"
                                 Click="Tool_Click"
                                 ToolTip="Vẽ Box (W)">
-                            <Rectangle Width="15"
+                            <Rectangle Width="16"
                                        Height="13"
-                                       RadiusX="1"
-                                       RadiusY="1"
+                                       RadiusX="2"
+                                       RadiusY="2"
                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                        StrokeThickness="1.6"/>
                         </Button>
@@ -357,10 +387,12 @@
                                 Style="{StaticResource Tool}"
                                 Click="Tool_Click"
                                 ToolTip="Vẽ Box xoay OBB (R)">
-                            <Path Width="17" Height="17"
+                            <Path Width="18" Height="18"
                                   Stretch="Uniform"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
                                   StrokeLineJoin="Round"
                                   Data="M5,2 L17,5 L15,19 L3,16 Z"/>
                         </Button>
@@ -368,11 +400,13 @@
                         <Button Tag="Polygon"
                                 Style="{StaticResource Tool}"
                                 Click="Tool_Click"
-                                ToolTip="Vẽ Polygon (P) · Enter để kết thúc, Esc để hủy">
+                                ToolTip="Vẽ Polygon (P) · Click điểm đầu / Enter để kết thúc, Esc để hủy">
                             <Path Width="18" Height="18"
                                   Stretch="Uniform"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
                                   StrokeLineJoin="Round"
                                   Data="M9,2 L17,6 L19,15 L10,20 L3,14 L4,6 Z"/>
                         </Button>
@@ -425,9 +459,9 @@
                                 ToolTip="Đánh dấu điểm (K)">
                             <Grid Width="18" Height="18">
                                 <Ellipse Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                         StrokeThickness="1.5"/>
-                                <Ellipse Width="4"
-                                         Height="4"
+                                         StrokeThickness="1.6"/>
+                                <Ellipse Width="4.5"
+                                         Height="4.5"
                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                          HorizontalAlignment="Center"
                                          VerticalAlignment="Center"/>
@@ -441,9 +475,10 @@
                             <Path Width="18" Height="18"
                                   Stretch="Uniform"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.7"
+                                  StrokeThickness="1.6"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
                                   Data="M3,18 L10,10 L14,13 L20,4"/>
                         </Button>
 
@@ -453,16 +488,16 @@
                                 ToolTip="Vẽ Vùng Predict ROI (G)">
                             <Rectangle Width="16"
                                        Height="13"
-                                       RadiusX="1.5"
-                                       RadiusY="1.5"
+                                       RadiusX="2"
+                                       RadiusY="2"
                                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                       StrokeThickness="1.5"
+                                       StrokeThickness="1.6"
                                        StrokeDashArray="2 2"/>
                         </Button>
 
                         <Border Height="1"
                                 Width="24"
-                                Background="{DynamicResource Line}"
+                                Background="{DynamicResource LineSoft}"
                                 Margin="0,8"/>
 
                         <Button x:Name="UndoButton"
@@ -493,16 +528,17 @@
                                   Data="M14,7 L19,7 L19,2 M19,7 C16,3 9,3 5,7 C1,11 3,17 7,19"/>
                         </Button>
 
-                        <Button Style="{StaticResource Tool}"
+                        <Button x:Name="ShortcutsButton"
+                                Style="{StaticResource Tool}"
                                 Click="Shortcuts_Click"
-                                ToolTip="Bảng phím tắt (F1)">
+                                ToolTip="Cài đặt &amp; bảng phím tắt (F1)">
                             <Grid Width="18" Height="18">
-                                <Rectangle RadiusX="3"
-                                           RadiusY="3"
+                                <Rectangle RadiusX="4"
+                                           RadiusY="4"
                                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                           StrokeThickness="1.5"/>
+                                           StrokeThickness="1.6"/>
                                 <TextBlock Text="?"
-                                           FontSize="12"
+                                           FontSize="11.5"
                                            FontWeight="Bold"
                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                            HorizontalAlignment="Center"
@@ -520,27 +556,28 @@
 
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="38"/>
+                    <RowDefinition Height="40"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
-                    <RowDefinition Height="17"/>
+                    <RowDefinition Height="10"/>
                 </Grid.RowDefinitions>
 
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="10"/>
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.ColumnSpan="2"
                         Background="{DynamicResource Panel}"
                         BorderBrush="{DynamicResource LineSoft}"
                         BorderThickness="0,0,0,1"
-                        Padding="10,0,8,0">
+                        Padding="12,0,10,0">
 
-                    <DockPanel>
+                    <DockPanel LastChildFill="True">
                         <StackPanel DockPanel.Dock="Right"
                                     Orientation="Horizontal"
-                                    VerticalAlignment="Center">
+                                    VerticalAlignment="Center"
+                                    Margin="12,0,0,0">
 
                             <CheckBox x:Name="SnapEdgesInput"
                                       Content="Snap cạnh"
@@ -558,23 +595,32 @@
                             <Border Background="{DynamicResource InputBg}"
                                     BorderBrush="{DynamicResource LineSoft}"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="7"
                                     Padding="2">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Content="Zoom nhãn"
+                                    <Button x:Name="ZoomLabelButton"
+                                            Content="Zoom nhãn"
                                             Style="{StaticResource QuietButton}"
+                                            MinHeight="24"
+                                            Padding="8,2"
                                             Click="ZoomLabel_Click"
                                             Margin="0,0,2,0"
                                             ToolTip="Phóng to vào nhãn đang chọn (Z)"/>
 
-                                    <Button Content="Vừa ảnh"
+                                    <Button x:Name="FitButton"
+                                            Content="Vừa ảnh"
                                             Style="{StaticResource QuietButton}"
+                                            MinHeight="24"
+                                            Padding="8,2"
                                             Click="Fit_Click"
                                             Margin="0,0,2,0"
                                             ToolTip="Vừa khung nhìn (F)"/>
 
-                                    <Button Content="1:1"
+                                    <Button x:Name="ActualPixelsButton"
+                                            Content="1:1"
                                             Style="{StaticResource QuietButton}"
+                                            MinHeight="24"
+                                            Padding="8,2"
                                             Click="ActualPixels_Click"
                                             ToolTip="Kích thước thật 100% (0)"/>
                                 </StackPanel>
@@ -582,50 +628,65 @@
 
                             <TextBlock x:Name="ZoomText"
                                        Text="—"
-                                       MinWidth="48"
-                                       Margin="6,0,0,0"
+                                       MinWidth="54"
+                                       Margin="8,0,0,0"
                                        TextAlignment="Right"
                                        FontFamily="Cascadia Mono, Consolas"
                                        Foreground="{DynamicResource TextSecondary}"
                                        FontSize="11"
+                                       FontWeight="SemiBold"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="LỚP" Style="{StaticResource Caption}" Margin="0,0,6,0"/>
+                        <DockPanel VerticalAlignment="Center" LastChildFill="True">
+                            <StackPanel DockPanel.Dock="Left"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <TextBlock Text="LỚP" Style="{StaticResource Caption}" Margin="0,0,8,0"/>
 
-                            <ComboBox x:Name="ActiveClassCombo"
-                                      Width="150"
-                                      MinHeight="26"
-                                      Height="26"
-                                      Padding="6,2"
-                                      SelectionChanged="ActiveClass_SelectionChanged"
-                                      ToolTip="Lớp nhãn đang hoạt động (Phím 1–9)">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Border Width="9" Height="9" CornerRadius="2.5"
-                                                    Margin="0,0,7,0" VerticalAlignment="Center"
-                                                    Background="{Binding ColorHex, Converter={StaticResource ObjectBrush}}"/>
-                                            <TextBlock Text="{Binding DisplayTitle}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
+                                <ComboBox x:Name="ActiveClassCombo"
+                                          Width="140"
+                                          MinHeight="28"
+                                          Height="28"
+                                          Padding="6,2"
+                                          SelectionChanged="ActiveClass_SelectionChanged"
+                                          ToolTip="Lớp nhãn đang hoạt động (Phím 1–9)">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="10" Height="10" CornerRadius="3"
+                                                        Margin="0,0,8,0" VerticalAlignment="Center"
+                                                        Background="{Binding ColorHex, Converter={StaticResource ObjectBrush}}"/>
+                                                <TextBlock Text="{Binding DisplayTitle}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
 
-                            <Button Content="Lớp..."
-                                    Style="{StaticResource QuietButton}"
-                                    Click="ManageClasses_Click"
-                                    Margin="4,0,10,0"
-                                    ToolTip="Tạo, đổi tên, xóa và đổi màu các lớp nhãn"/>
+                                <Button Content="Lớp..."
+                                        Style="{StaticResource QuietButton}"
+                                        Click="ManageClasses_Click"
+                                        Margin="4,0,8,0"
+                                        ToolTip="Tạo, đổi tên, xóa và đổi màu các lớp nhãn"/>
 
-                            <Border Width="1" Height="16" Background="{DynamicResource Line}" Margin="0,0,10,0"/>
+                                <CheckBox x:Name="LockClassInput"
+                                          Content="Khóa lớp"
+                                          Click="LockClass_Click"
+                                          Margin="0,0,10,0"
+                                          ToolTip="Khóa lớp hiện tại để vẽ liên tục không hiện hộp chọn nhãn sau mỗi đối tượng (Q)"/>
+
+                                <Border Width="1" Height="16" Background="{DynamicResource LineSoft}" Margin="0,0,10,0"/>
+                            </StackPanel>
 
                             <TextBlock x:Name="ToolText"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextSecondary}"
-                                       TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
+                                       FontSize="11.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
                     </DockPanel>
                 </Border>
 
@@ -636,7 +697,7 @@
                         Background="{DynamicResource BarBg}"
                         BorderBrush="{DynamicResource LineSoft}"
                         BorderThickness="0,0,0,1"
-                        Padding="10,4,10,4"
+                        Padding="12,6"
                         Visibility="Collapsed">
                     <DockPanel LastChildFill="True">
                         <StackPanel x:Name="BrushSizeControls"
@@ -649,7 +710,7 @@
                                        Margin="0,0,8,0"/>
 
                             <Slider x:Name="BrushSizeSlider"
-                                    Width="140"
+                                    Width="136"
                                     Minimum="2"
                                     Maximum="200"
                                     Value="24"
@@ -666,6 +727,7 @@
                                        Margin="8,0,0,0"
                                        FontFamily="Cascadia Mono, Consolas"
                                        FontSize="11.5"
+                                       FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextMain}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
@@ -676,14 +738,14 @@
                                     VerticalAlignment="Center">
                             <Border Width="1"
                                     Height="16"
-                                    Background="{DynamicResource Line}"
-                                    Margin="10,0"/>
+                                    Background="{DynamicResource LineSoft}"
+                                    Margin="12,0"/>
 
                             <Button x:Name="CommitMaskButton"
                                     Content="✓  Chốt polygon"
                                     Style="{StaticResource Primary}"
-                                    MinHeight="24"
-                                    Padding="10,2"
+                                    MinHeight="26"
+                                    Padding="12,2"
                                     IsEnabled="False"
                                     Click="CommitMask_Click"
                                     Margin="0,0,6,0"
@@ -692,7 +754,7 @@
                             <Button x:Name="CancelMaskButton"
                                     Content="Hủy vùng tô"
                                     Style="{StaticResource QuietButton}"
-                                    MinHeight="24"
+                                    MinHeight="26"
                                     IsEnabled="False"
                                     Click="CancelMask_Click"
                                     ToolTip="Xóa vùng tô tạm hiện tại (Esc)"/>
@@ -703,7 +765,8 @@
                                    FontSize="11"
                                    Foreground="{DynamicResource Muted}"
                                    VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"/>
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                 </Border>
 
@@ -721,7 +784,7 @@
                             BorderBrush="{DynamicResource Line}"
                             BorderThickness="1"
                             CornerRadius="8"
-                            Padding="11,5"
+                            Padding="12,5"
                             IsHitTestVisible="False">
                         <TextBlock x:Name="PixelText"
                                    Text="W —   H —   X —   Y —"
@@ -741,7 +804,7 @@
                             BorderBrush="{DynamicResource Warn}"
                             BorderThickness="1"
                             CornerRadius="8"
-                            Padding="10,4"
+                            Padding="10,5"
                             Visibility="Collapsed"
                             IsHitTestVisible="False">
                         <TextBlock x:Name="OverlapBannerText"
@@ -752,7 +815,7 @@
                     </Border>
 
                     <Border x:Name="EmptyState"
-                            Background="{DynamicResource BarBg}"
+                            Background="{DynamicResource Panel}"
                             CornerRadius="12"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -763,39 +826,124 @@
                                        RadiusY="12"
                                        Stroke="{DynamicResource DashStroke}"
                                        StrokeThickness="1"
-                                       StrokeDashArray="3 3"/>
+                                       StrokeDashArray="4 3"/>
 
-                            <StackPanel Margin="44,30">
-                                <Path Width="34" Height="34"
-                                      Stretch="Uniform"
-                                      Stroke="{DynamicResource Muted}"
-                                      StrokeThickness="1.4"
-                                      StrokeLineJoin="Round"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      HorizontalAlignment="Center"
-                                      Margin="0,0,0,12"
-                                      Data="M3,5 L21,5 L21,19 L3,19 Z M3,15 L8.5,10 L13,14.5 L16,12 L21,17 M15.5,9 L15.6,9"/>
+                            <StackPanel Margin="44,32">
+                                <Image Source="pack://application:,,,/Assets/logo-256.png"
+                                       Width="56"
+                                       Height="56"
+                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,14"/>
 
                                 <TextBlock Text="Chưa mở ảnh"
-                                           FontSize="17"
+                                           FontSize="16"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextMain}"
                                            HorizontalAlignment="Center"/>
 
-                                <TextBlock Text="Mở ảnh, thư mục ảnh hoặc file project để bắt đầu gán nhãn."
+                                <TextBlock Text="Mở ảnh, mở thư mục hoặc kéo thả ảnh / thư mục vào cửa sổ để bắt đầu gán nhãn."
+                                           FontSize="12"
                                            Foreground="{DynamicResource Muted}"
                                            Margin="0,6,0,0"
                                            HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Grid>
                     </Border>
+
+                    <!-- Non-blocking async image loading indicator -->
+                    <Border x:Name="LoadingOverlay"
+                            Background="{DynamicResource HudBg}"
+                            BorderBrush="{DynamicResource Line}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="24,16"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                        <StackPanel MinWidth="240" MaxWidth="420">
+                            <TextBlock x:Name="LoadingTitleText"
+                                       Text="Đang tải ảnh..."
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextMain}"
+                                       HorizontalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <ProgressBar IsIndeterminate="True"
+                                         Width="200"
+                                         Height="4"
+                                         Margin="0,10,0,8"
+                                         HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="LoadingDetailText"
+                                       Text="Đang giải mã thu nhỏ để hiển thị mượt..."
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Muted}"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Clear error panel for corrupted / unreadable images (non-crashing) -->
+                    <Border x:Name="ErrorOverlay"
+                            Background="{DynamicResource Panel}"
+                            BorderBrush="{DynamicResource DangerBorder}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="28,22"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MaxWidth="460"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <Border Background="{DynamicResource DangerBg}"
+                                    BorderBrush="{DynamicResource DangerBorder}"
+                                    BorderThickness="1"
+                                    Width="40"
+                                    Height="40"
+                                    CornerRadius="20"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,12">
+                                <TextBlock Text="!"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource Danger}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+
+                            <TextBlock x:Name="ErrorTitleText"
+                                       Text="Không thể mở ảnh"
+                                       FontSize="14.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextMain}"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"/>
+
+                            <TextBlock x:Name="ErrorDetailText"
+                                       Text="Tệp ảnh bị lỗi hoặc không thể giải mã."
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource Muted}"
+                                       Margin="0,8,0,14"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"/>
+
+                            <Button Content="Thử tải lại"
+                                    Style="{StaticResource ToolbarButton}"
+                                    HorizontalAlignment="Center"
+                                    Padding="16,4"
+                                    Click="RetryLoadImage_Click"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
                 <ScrollBar x:Name="VScroll"
                            Grid.Row="2"
                            Grid.Column="1"
-                           Width="16"
+                           Width="10"
                            Orientation="Vertical"
                            Visibility="Hidden"
                            Focusable="False"
@@ -803,7 +951,7 @@
 
                 <ScrollBar x:Name="HScroll"
                            Grid.Row="3"
-                           Height="17"
+                           Height="10"
                            Orientation="Horizontal"
                            Visibility="Hidden"
                            Focusable="False"
@@ -823,11 +971,11 @@
             <Grid Grid.Column="3"
                   Background="{DynamicResource Panel}">
 
-                <Grid Margin="12,10,12,10">
+                <Grid Margin="12,12,12,12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*" MinHeight="80"/>
+                        <RowDefinition Height="*" MinHeight="88"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -836,15 +984,25 @@
                     <StackPanel x:Name="FolderPanel"
                                 Grid.Row="0"
                                 Visibility="Collapsed"
-                                Margin="0,0,0,10">
+                                Margin="0,0,0,12">
 
                         <DockPanel Margin="0,0,0,6">
                             <StackPanel DockPanel.Dock="Right"
                                         Orientation="Horizontal">
+                                <Button x:Name="NextUnlabeledButton"
+                                        Content="Chưa nhãn ›"
+                                        Style="{StaticResource ToolbarButton}"
+                                        MinHeight="26"
+                                        Padding="7,2"
+                                        FontSize="11"
+                                        Click="NextUnlabeled_Click"
+                                        Margin="0,0,4,0"
+                                        ToolTip="Nhảy nhanh tới ảnh chưa có nhãn tiếp theo (U)"/>
+
                                 <Button x:Name="PrevImageButton"
                                         Content="‹"
-                                        Width="26"
-                                        MinHeight="24"
+                                        Width="28"
+                                        MinHeight="26"
                                         Padding="0,0,0,2"
                                         FontSize="14"
                                         Click="PrevImage_Click"
@@ -852,8 +1010,8 @@
 
                                 <Button x:Name="NextImageButton"
                                         Content="›"
-                                        Width="26"
-                                        MinHeight="24"
+                                        Width="28"
+                                        MinHeight="26"
                                         Padding="0,0,0,2"
                                         FontSize="14"
                                         Click="NextImage_Click"
@@ -863,11 +1021,27 @@
 
                             <TextBlock x:Name="FolderText"
                                        Text="ẢNH TRONG THƯ MỤC"
-                                       Style="{StaticResource Caption}"/>
+                                       Style="{StaticResource Caption}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                         </DockPanel>
 
+                        <ComboBox x:Name="ImageFilterCombo"
+                                  Height="26"
+                                  MinHeight="26"
+                                  Margin="0,0,0,6"
+                                  SelectedIndex="0"
+                                  SelectionChanged="ImageFilter_Changed"
+                                  ToolTip="Lọc nhanh danh sách ảnh theo trạng thái gán nhãn">
+                            <ComboBoxItem Content="Tất cả ảnh"/>
+                            <ComboBoxItem Content="Chưa gán nhãn (0 nhãn)"/>
+                            <ComboBoxItem Content="Đã gán nhãn (≥ 1 nhãn)"/>
+                            <ComboBoxItem Content="Chưa đánh dấu xong"/>
+                            <ComboBoxItem Content="Đã đánh dấu xong"/>
+                        </ComboBox>
+
                         <ListBox x:Name="FolderImages"
-                                 Height="106"
+                                 Height="90"
                                  Style="{StaticResource ListChrome}"
                                  SelectionChanged="FolderImages_SelectionChanged">
 
@@ -877,9 +1051,11 @@
                                         <TextBlock x:Name="Mark"
                                                    Text="○"
                                                    Width="18"
+                                                   VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Muted}"/>
 
                                         <TextBlock Text="{Binding Caption}"
+                                                   VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis"
                                                    ToolTip="{Binding FilePath}"/>
                                     </DockPanel>
@@ -893,6 +1069,9 @@
                                             <Setter TargetName="Mark"
                                                     Property="Foreground"
                                                     Value="{DynamicResource Green}"/>
+                                            <Setter TargetName="Mark"
+                                                    Property="FontWeight"
+                                                    Value="Bold"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
@@ -904,33 +1083,45 @@
                                       Content="Tự lưu"
                                       IsChecked="True"
                                       Click="AutoSave_Click"
-                                      Margin="0,0,14,0"
-                                      ToolTip="Tự động lưu file .labeldesk.json cạnh ảnh"/>
+                                      Margin="0,0,10,4"
+                                      ToolTip="Tự động lưu file nhãn cạnh ảnh theo mode xuất đang chọn khi sửa hoặc chuyển ảnh"/>
 
                             <CheckBox x:Name="KeepPreviousInput"
                                       Content="Giữ nhãn ảnh trước"
+                                      Click="KeepPrevious_Click"
+                                      Margin="0,0,8,4"
                                       ToolTip="Tự sao chép nhãn từ ảnh trước khi sang ảnh chưa có nhãn"/>
+
+                            <Button x:Name="DeleteLabelFileButton"
+                                    Content="Xóa file nhãn"
+                                    Style="{StaticResource DangerButton}"
+                                    MinHeight="24"
+                                    Padding="8,2"
+                                    FontSize="11"
+                                    Click="DeleteLabelFile_Click"
+                                    Margin="0,0,0,4"
+                                    ToolTip="Xóa file nhãn cạnh ảnh (theo mode xuất đang chọn) và xóa toàn bộ nhãn trên ảnh. Không xóa file ảnh. Lưu ý: Undo không khôi phục file đã xóa trên ổ đĩa."/>
                         </WrapPanel>
 
                         <Button x:Name="MarkDoneButton"
                                 Content="✓  Đánh dấu xong"
                                 Click="MarkDone_Click"
-                                Margin="0,8,0,0"
+                                Margin="0,4,0,0"
                                 HorizontalContentAlignment="Center"/>
 
                         <Border Height="1"
                                 Background="{DynamicResource LineSoft}"
-                                Margin="0,10,0,0"/>
+                                Margin="0,12,0,0"/>
                     </StackPanel>
 
                     <!-- Label heading -->
                     <StackPanel Grid.Row="1"
                                 Margin="0,0,0,8">
 
-                        <DockPanel Margin="0,0,0,7">
+                        <DockPanel Margin="0,0,0,8">
                             <ComboBox x:Name="ReviewFilter"
                                       DockPanel.Dock="Right"
-                                      Width="112"
+                                      Width="116"
                                       SelectedIndex="0"
                                       SelectionChanged="Filter_Changed">
                                 <ComboBoxItem Content="Tất cả"/>
@@ -940,31 +1131,44 @@
 
                             <TextBlock x:Name="RowsTitle"
                                        Text="NHÃN 0/0"
-                                       Style="{StaticResource Caption}"/>
+                                       Style="{StaticResource Caption}"
+                                       TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
 
                         <WrapPanel>
                             <Button x:Name="SelectAllButton"
                                     Content="Chọn tất cả"
+                                    Style="{StaticResource ToolbarButton}"
                                     Click="SelectAll_Click"
-                                    Margin="0,0,5,0"/>
+                                    Margin="0,0,4,4"/>
 
                             <Button x:Name="ClearSelectionButton"
                                     Content="Bỏ chọn"
+                                    Style="{StaticResource ToolbarButton}"
                                     Click="ClearSelection_Click"
-                                    Margin="0,0,5,0"/>
+                                    Margin="0,0,4,4"/>
 
                             <Button x:Name="DuplicateButton"
                                     Content="Nhân bản"
+                                    Style="{StaticResource ToolbarButton}"
                                     Click="Duplicate_Click"
+                                    Margin="0,0,4,4"
                                     ToolTip="Nhân bản nhãn đang chọn (Ctrl+D)"/>
+
+                            <Button x:Name="ShowAllHiddenButton"
+                                    Content="Hiện tất cả"
+                                    Style="{StaticResource ToolbarButton}"
+                                    Click="ShowAllHidden_Click"
+                                    Margin="0,0,0,4"
+                                    Visibility="Collapsed"
+                                    ToolTip="Hiện lại toàn bộ nhãn đang bị ẩn trên ảnh"/>
                         </WrapPanel>
                     </StackPanel>
 
                     <!-- Label list -->
                     <local:LabelListBox x:Name="Rows"
                                         Grid.Row="2"
-                                        MinHeight="80"
+                                        MinHeight="88"
                                         SelectionMode="Extended"
                                         Style="{StaticResource ListChrome}"
                                         SelectionChanged="Rows_SelectionChanged"
@@ -973,51 +1177,79 @@
 
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel>
+                                <DockPanel Opacity="{Binding RowOpacity}">
 
                                     <Border DockPanel.Dock="Left"
                                             Width="3.5"
-                                            CornerRadius="1.5"
-                                            Margin="0,1,9,1"
+                                            CornerRadius="2"
+                                            Margin="0,2,6,2"
                                             Background="{Binding ClassId, Converter={StaticResource ObjectBrush}}"/>
 
-                                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0,0,0">
-                                        <TextBlock x:Name="ReviewMark"
-                                                   Text="Chưa duyệt"
-                                                   HorizontalAlignment="Right"
-                                                   FontSize="10"
-                                                   Foreground="{DynamicResource Muted}"/>
+                                    <Button DockPanel.Dock="Left"
+                                            Content="{Binding VisibilityGlyph}"
+                                            Style="{StaticResource QuietButton}"
+                                            MinHeight="20"
+                                            Width="22"
+                                            Padding="0"
+                                            Margin="0,0,6,0"
+                                            FontSize="12"
+                                            VerticalAlignment="Center"
+                                            Tag="{Binding}"
+                                            Click="ToggleItemVisibility_Click"
+                                            ToolTip="Ẩn / hiện riêng nhãn này trên canvas (Ctrl+H)"/>
+
+                                    <StackPanel DockPanel.Dock="Right"
+                                                VerticalAlignment="Center"
+                                                HorizontalAlignment="Right"
+                                                Margin="8,0,0,0">
+                                        <Border x:Name="ReviewPill"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="5,1"
+                                                HorizontalAlignment="Right">
+                                            <TextBlock x:Name="ReviewMark"
+                                                       Text="Chưa duyệt"
+                                                       FontSize="10.5"
+                                                       Foreground="{DynamicResource Muted}"/>
+                                        </Border>
                                         <TextBlock Text="{Binding OverlapBadge}"
                                                    Visibility="{Binding OverlapBadge, Converter={StaticResource NonEmptyToVis}}"
                                                    HorizontalAlignment="Right"
-                                                   FontSize="9.5"
+                                                   Margin="0,2,0,0"
+                                                   FontSize="10"
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Warn}"/>
                                     </StackPanel>
 
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding DisplayName}"
-                                                       ToolTip="{Binding DisplayName}"
-                                                       FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <Border Background="{DynamicResource AccentBg}"
+                                    <StackPanel VerticalAlignment="Center">
+                                        <DockPanel LastChildFill="True">
+                                            <Border DockPanel.Dock="Right"
+                                                    Background="{DynamicResource AccentBg}"
                                                     BorderBrush="{DynamicResource AccentBorder}"
                                                     BorderThickness="1"
-                                                    CornerRadius="3"
-                                                    Padding="4,0"
+                                                    CornerRadius="4"
+                                                    Padding="5,0.5"
                                                     Margin="6,0,0,0"
                                                     VerticalAlignment="Center"
                                                     Visibility="{Binding SourceBadge, Converter={StaticResource NonEmptyToVis}}">
                                                 <TextBlock Text="{Binding SourceBadge}"
-                                                           FontSize="9"
+                                                           FontSize="9.5"
                                                            FontWeight="SemiBold"
                                                            Foreground="{DynamicResource AccentText}"/>
                                             </Border>
-                                        </StackPanel>
+
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       ToolTip="{Binding DisplayName}"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
 
                                         <StackPanel Orientation="Horizontal"
-                                                    TextBlock.FontSize="10.5"
+                                                    Margin="0,2,0,0"
+                                                    TextBlock.FontSize="11"
                                                     TextBlock.Foreground="{DynamicResource Muted}">
 
                                             <TextBlock Text="{Binding KindName}"/>
@@ -1030,9 +1262,18 @@
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Reviewed}"
                                                  Value="True">
+                                        <Setter TargetName="ReviewPill"
+                                                Property="Background"
+                                                Value="{DynamicResource GreenBg}"/>
+                                        <Setter TargetName="ReviewPill"
+                                                Property="BorderBrush"
+                                                Value="{DynamicResource GreenBorder}"/>
                                         <Setter TargetName="ReviewMark"
                                                 Property="Text"
                                                 Value="✓ Đã duyệt"/>
+                                        <Setter TargetName="ReviewMark"
+                                                Property="FontWeight"
+                                                Value="SemiBold"/>
                                         <Setter TargetName="ReviewMark"
                                                 Property="Foreground"
                                                 Value="{DynamicResource Green}"/>
@@ -1047,38 +1288,40 @@
                             Background="{DynamicResource Panel2}"
                             BorderBrush="{DynamicResource LineSoft}"
                             BorderThickness="1"
-                            Padding="8"
-                            CornerRadius="6"
-                            Margin="0,8,0,0">
+                            Padding="10"
+                            CornerRadius="8"
+                            Margin="0,10,0,0">
 
                         <StackPanel>
                             <TextBlock x:Name="SelectionText"
                                        Text="Chưa chọn nhãn"
+                                       FontSize="11"
                                        TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                        Foreground="{DynamicResource Muted}"
-                                       Margin="2,0,0,8"/>
+                                       Margin="2,0,2,8"/>
 
                             <UniformGrid Columns="2">
                                 <Button x:Name="EditButton"
                                         Content="Sửa hình"
                                         Click="EditLabel_Click"
-                                        Margin="0,0,3,5"/>
+                                        Margin="0,0,4,6"/>
 
                                 <Button x:Name="RenameButton"
                                         Content="Đổi nhãn..."
                                         Click="Rename_Click"
-                                        Margin="3,0,0,5"/>
+                                        Margin="4,0,0,6"/>
 
                                 <Button x:Name="ReviewButton"
                                         Content="Duyệt / bỏ duyệt"
                                         Click="Review_Click"
-                                        Margin="0,0,3,0"/>
+                                        Margin="0,0,4,0"/>
 
                                 <Button x:Name="DeleteButton"
                                         Content="Xóa đã chọn"
+                                        Style="{StaticResource DangerButton}"
                                         Click="Delete_Click"
-                                        Foreground="{DynamicResource Danger}"
-                                        Margin="3,0,0,0"/>
+                                        Margin="4,0,0,0"/>
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -1086,7 +1329,7 @@
                     <!-- Image display / tone -->
                     <Expander x:Name="TonePanel"
                               Grid.Row="4"
-                              Header="Hiển thị ảnh"
+                              Header="HIỂN THỊ ẢNH"
                               Foreground="{DynamicResource TextMain}"
                               IsEnabled="False"
                               Margin="0,8,0,0"
@@ -1095,26 +1338,26 @@
                         <Border Background="{DynamicResource Panel2}"
                                 BorderBrush="{DynamicResource LineSoft}"
                                 BorderThickness="1"
-                                Padding="10,8"
-                                CornerRadius="6"
+                                Padding="12,10"
+                                CornerRadius="8"
                                 Margin="0,4,0,0">
 
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="76"/>
+                                    <ColumnDefinition Width="78"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="43"/>
+                                    <ColumnDefinition Width="44"/>
                                 </Grid.ColumnDefinitions>
 
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="26"/>
-                                    <RowDefinition Height="26"/>
-                                    <RowDefinition Height="26"/>
+                                    <RowDefinition Height="22"/>
+                                    <RowDefinition Height="22"/>
+                                    <RowDefinition Height="22"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Text="Độ sáng"
-                                           Style="{StaticResource Caption}"/>
+                                           Style="{StaticResource SubtleText}"/>
 
                                 <Slider x:Name="BrightnessInput"
                                         Grid.Column="1"
@@ -1125,12 +1368,13 @@
 
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding Value, ElementName=BrightnessInput, StringFormat=0}"
-                                           Style="{StaticResource Caption}"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           Style="{StaticResource SubtleText}"
                                            TextAlignment="Right"/>
 
                                 <TextBlock Grid.Row="1"
                                            Text="Tương phản"
-                                           Style="{StaticResource Caption}"/>
+                                           Style="{StaticResource SubtleText}"/>
 
                                 <Slider x:Name="ContrastInput"
                                         Grid.Row="1"
@@ -1143,12 +1387,13 @@
                                 <TextBlock Grid.Row="1"
                                            Grid.Column="2"
                                            Text="{Binding Value, ElementName=ContrastInput, StringFormat='{}{0:0}%'}"
-                                           Style="{StaticResource Caption}"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           Style="{StaticResource SubtleText}"
                                            TextAlignment="Right"/>
 
                                 <TextBlock Grid.Row="2"
                                            Text="Gamma"
-                                           Style="{StaticResource Caption}"/>
+                                           Style="{StaticResource SubtleText}"/>
 
                                 <Slider x:Name="GammaInput"
                                         Grid.Row="2"
@@ -1161,7 +1406,8 @@
                                 <TextBlock Grid.Row="2"
                                            Grid.Column="2"
                                            Text="{Binding Value, ElementName=GammaInput, StringFormat=0.00}"
-                                           Style="{StaticResource Caption}"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           Style="{StaticResource SubtleText}"
                                            TextAlignment="Right"/>
 
                                 <DockPanel Grid.Row="3"
@@ -1170,6 +1416,7 @@
 
                                     <Button DockPanel.Dock="Right"
                                             Content="Reset"
+                                            Style="{StaticResource ToolbarButton}"
                                             Click="ResetTone_Click"
                                             Margin="8,0,0,0"/>
 
@@ -1209,7 +1456,7 @@
 
                 <ProgressBar x:Name="RunProgress"
                              DockPanel.Dock="Right"
-                             Width="110"
+                             Width="112"
                              Height="5"
                              Visibility="Collapsed"
                              Margin="10,0,0,0"/>

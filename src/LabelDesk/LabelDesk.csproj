@@ -12,8 +12,14 @@
     <Authors>enteesee</Authors>
     <Product>LabelDesk</Product>
     <Description>Ứng dụng gán nhãn ảnh chuyên nghiệp hỗ trợ suy luận ONNX Runtime (NHWC/NCHW) và OpenCvSharp4.</Description>
+    <ApplicationIcon>Assets\LabelDesk.ico</ApplicationIcon>
     <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\LabelDesk.ico" />
+    <Resource Include="Assets\logo-256.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
