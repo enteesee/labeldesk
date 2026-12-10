@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LabelDesk.Models;
 using LabelDesk.Services;
+using CvMat = OpenCvSharp.Mat;
+using CvRect = OpenCvSharp.Rect;
 
 namespace LabelDesk;
 
@@ -24,7 +27,11 @@ public class ImageSurface : FrameworkElement
         ResizeRect,
         ResizeObb,
         RotateObb,
-        DragVertex
+        DragVertex,
+        BrushPaint,
+        EraseMask,
+        ErasePolygon,
+        DrawPen
     }
 
     private static readonly Typeface LabelTypeface =
@@ -66,6 +73,19 @@ public class ImageSurface : FrameworkElement
     private Point _draftCurrentImg;
     private readonly List<ImagePoint> _draftPoints = new();
 
+    // Brush / Pen / Eraser state (temporary mask only — never persisted as annotation)
+    private double _brushSize = 24.0;
+    private CvMat? _brushMask;
+    private WriteableBitmap? _brushOverlayBitmap;
+    private bool _hasBrushMask;
+    private ImagePoint _lastStrokeImg = new();
+    private readonly List<ImagePoint> _penPoints = new();
+    private readonly List<StrokeSegment> _eraserPolygonStrokes = new();
+    private CvMat? _lastBrushDotBackup;
+    private CvRect _lastBrushDotRect;
+    private bool _lastBrushStrokeDragged;
+    private int _activeClassId;
+
     // Edit state
     private AnnotationItem? _editingItem;
     private int _activeHandleIndex = -1; // 0..7 for Rect/OBB corners+edges, or vertex index
@@ -88,10 +108,13 @@ public class ImageSurface : FrameworkElement
     public event Action<string>? PixelHudChanged;
     public event Action<IReadOnlyCollection<string>>? SelectionChanged;
     public event Action<AnnotationItem>? AnnotationCreated;
+    public event Action<IReadOnlyList<AnnotationItem>>? AnnotationsCreated;
     public event Action? AnnotationEditStarted;
     public event Action? AnnotationModified;
     public event Action<RegionBox>? PredictRegionChanged;
     public event Action<AnnotationItem>? AnnotationDoubleClicked;
+    public event Action<bool>? BrushMaskStateChanged;
+    public event Action<string>? StatusMessageRequested;
 
     // =========================================================================
     // PROPERTIES
@@ -110,9 +133,12 @@ public class ImageSurface : FrameworkElement
             {
                 _hasFittedOnce = false;
                 CancelDraft();
+                CancelBrushMask();
             }
             else if (sizeChanged || !_hasFittedOnce)
             {
+                if (sizeChanged)
+                    CancelBrushMask();
                 FitToView();
             }
             InvalidateVisual();
@@ -139,9 +165,18 @@ public class ImageSurface : FrameworkElement
         {
             if (_activeTool != value)
             {
+                // Preserve accumulated brush mask when switching between Brush, Eraser, and Pan
+                // so the user can pan or erase parts of the painted region before committing.
+                // Switching to any other tool auto-commits the painted region into Polygon(s).
+                if (_hasBrushMask && value is not (CanvasTool.Brush or CanvasTool.Eraser or CanvasTool.Pan))
+                {
+                    CommitBrushMask();
+                }
+
                 CancelDraft();
                 _activeTool = value;
                 UpdateCursor();
+                UpdateHud();
                 InvalidateVisual();
             }
         }
@@ -195,11 +230,44 @@ public class ImageSurface : FrameworkElement
         set { _predictRegion = value; InvalidateVisual(); }
     }
 
-    public bool HasActiveDraft => _draftPoints.Count > 0;
+    public bool HasActiveDraft => _draftPoints.Count > 0 || _penPoints.Count > 0;
+
+    public bool HasBrushMask => _hasBrushMask;
+
+    public double BrushSize
+    {
+        get => _brushSize;
+        set
+        {
+            double clamped = Math.Clamp(value, 2.0, 200.0);
+            if (Math.Abs(_brushSize - clamped) > 1e-6)
+            {
+                _brushSize = clamped;
+                UpdateHud();
+                InvalidateVisual();
+            }
+        }
+    }
 
     public double Zoom => _zoom;
 
-    public int ActiveClassId { get; set; }
+    public int ActiveClassId
+    {
+        get => _activeClassId;
+        set
+        {
+            if (_activeClassId != value)
+            {
+                _activeClassId = value;
+                if (_hasBrushMask)
+                {
+                    RetintBrushOverlay();
+                    InvalidateVisual();
+                }
+            }
+        }
+    }
+
     public string ActiveClassName { get; set; } = "object";
 
     // =========================================================================
@@ -389,13 +457,286 @@ public class ImageSurface : FrameworkElement
 
     public void CancelDraft()
     {
-        if (_draftPoints.Count > 0 || _dragMode is DragMode.CreateRect or DragMode.CreateObb or DragMode.CreateRegion)
+        bool changed = false;
+        if (_draftPoints.Count > 0)
         {
             _draftPoints.Clear();
+            changed = true;
+        }
+        if (_penPoints.Count > 0)
+        {
+            _penPoints.Clear();
+            changed = true;
+        }
+        if (_eraserPolygonStrokes.Count > 0)
+        {
+            _eraserPolygonStrokes.Clear();
+            changed = true;
+        }
+
+        if (_dragMode is DragMode.CreateRect or DragMode.CreateObb or DragMode.CreateRegion or DragMode.DrawPen or DragMode.ErasePolygon)
+        {
             if (IsMouseCaptured) ReleaseMouseCapture();
             _dragMode = DragMode.None;
+            changed = true;
+        }
+
+        if (changed)
+            InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Extracts outer contour polygon(s) from the accumulated temporary brush mask,
+    /// clears the temporary mask, and emits standard Polygon annotation(s).
+    /// </summary>
+    public bool CommitBrushMask()
+    {
+        if (!_hasBrushMask || _brushMask == null || _imageSource == null)
+            return false;
+
+        var polygons = MaskPolygonService.ExtractPolygonsFromMask(_brushMask);
+        DisposeBrushMaskInternal(notifyStateChange: true);
+
+        if (polygons.Count == 0)
+        {
+            InvalidateVisual();
+            StatusMessageRequested?.Invoke("Vùng tô quá nhỏ (< 30 px²), không tạo polygon.");
+            return false;
+        }
+
+        EmitPolygonAnnotations(polygons);
+        InvalidateVisual();
+        return true;
+    }
+
+    /// <summary>
+    /// Discards the in-progress temporary brush mask without creating any annotation.
+    /// </summary>
+    public void CancelBrushMask()
+    {
+        if (_dragMode is DragMode.BrushPaint or DragMode.EraseMask)
+        {
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            _dragMode = DragMode.None;
+        }
+
+        if (_hasBrushMask || _brushMask != null)
+        {
+            DisposeBrushMaskInternal(notifyStateChange: true);
             InvalidateVisual();
         }
+    }
+
+    /// <summary>
+    /// Releases unmanaged OpenCvSharp resources held by the surface.
+    /// </summary>
+    public void DisposeResources()
+    {
+        DisposeBrushMaskInternal(notifyStateChange: false);
+    }
+
+    private void DisposeBrushMaskInternal(bool notifyStateChange)
+    {
+        _lastBrushDotBackup?.Dispose();
+        _lastBrushDotBackup = null;
+        _brushMask?.Dispose();
+        _brushMask = null;
+        _brushOverlayBitmap = null;
+        if (_hasBrushMask)
+        {
+            _hasBrushMask = false;
+            if (notifyStateChange)
+                BrushMaskStateChanged?.Invoke(false);
+        }
+    }
+
+    private void EnsureBrushMaskAllocated()
+    {
+        if (_imageSource == null) return;
+        int w = _imageSource.PixelWidth;
+        int h = _imageSource.PixelHeight;
+        if (_brushMask != null && _brushMask.Cols == w && _brushMask.Rows == h && _brushOverlayBitmap != null)
+            return;
+
+        _brushMask?.Dispose();
+        _brushMask = MaskPolygonService.CreateEmptyMask(w, h);
+        _brushOverlayBitmap = new WriteableBitmap(w, h, 96.0, 96.0, PixelFormats.Pbgra32, null);
+    }
+
+    private void UpdateBrushOverlayRegion(CvRect dirty)
+    {
+        if (_brushMask == null || _brushOverlayBitmap == null) return;
+        int x = Math.Clamp(dirty.X, 0, _brushMask.Cols);
+        int y = Math.Clamp(dirty.Y, 0, _brushMask.Rows);
+        int w = Math.Clamp(dirty.Width, 0, _brushMask.Cols - x);
+        int h = Math.Clamp(dirty.Height, 0, _brushMask.Rows - y);
+        if (w <= 0 || h <= 0) return;
+
+        Color c = PaletteService.GetColorForClass(_activeClassId);
+        const byte alpha = 115; // Semi-transparent class-colored mask preview
+        byte pr = (byte)(c.R * alpha / 255);
+        byte pg = (byte)(c.G * alpha / 255);
+        byte pb = (byte)(c.B * alpha / 255);
+        int packedOn = pb | (pg << 8) | (pr << 16) | (alpha << 24);
+
+        long step = _brushMask.Step();
+        long baseAddr = _brushMask.Data.ToInt64();
+        var rowMask = new byte[w];
+        var pixels = new int[w * h];
+
+        for (int row = 0; row < h; row++)
+        {
+            IntPtr srcRowPtr = new IntPtr(baseAddr + (y + row) * step + x);
+            Marshal.Copy(srcRowPtr, rowMask, 0, w);
+            int dstOffset = row * w;
+            for (int col = 0; col < w; col++)
+                pixels[dstOffset + col] = rowMask[col] != 0 ? packedOn : 0;
+        }
+
+        _brushOverlayBitmap.WritePixels(new Int32Rect(x, y, w, h), pixels, w * 4, 0);
+    }
+
+    private void RetintBrushOverlay()
+    {
+        if (_brushMask == null || _brushOverlayBitmap == null) return;
+        const int stripHeight = 256;
+        for (int y = 0; y < _brushMask.Rows; y += stripHeight)
+        {
+            int h = Math.Min(stripHeight, _brushMask.Rows - y);
+            UpdateBrushOverlayRegion(new CvRect(0, y, _brushMask.Cols, h));
+        }
+    }
+
+    private void EmitPolygonAnnotations(List<List<ImagePoint>> polygons)
+    {
+        var items = new List<AnnotationItem>(polygons.Count);
+        foreach (var pts in polygons)
+        {
+            items.Add(new AnnotationItem
+            {
+                ClassId = _activeClassId,
+                ClassName = ActiveClassName,
+                Kind = AnnotationKind.Polygon,
+                Source = AnnotationSource.Manual,
+                Points = pts
+            });
+        }
+
+        if (items.Count == 1)
+        {
+            AnnotationCreated?.Invoke(items[0]);
+        }
+        else if (items.Count > 1)
+        {
+            if (AnnotationsCreated != null)
+            {
+                AnnotationsCreated.Invoke(items);
+            }
+            else
+            {
+                foreach (var item in items)
+                    AnnotationCreated?.Invoke(item);
+            }
+        }
+    }
+
+    private void ApplyEraserStrokesToExistingPolygons()
+    {
+        if (_imageSource == null || _eraserPolygonStrokes.Count == 0)
+            return;
+
+        int imgW = _imageSource.PixelWidth;
+        int imgH = _imageSource.PixelHeight;
+
+        var replacements = new List<(AnnotationItem Item, List<ImagePoint> NewPoints)>();
+        var additions = new List<AnnotationItem>();
+        var removals = new List<AnnotationItem>();
+
+        // Safe: strictly operate on AnnotationKind.Polygon only (never Rect/Obb/Polyline/Point)
+        foreach (var ann in _annotations)
+        {
+            if (ann.Kind != AnnotationKind.Polygon || ann.Points.Count < 3)
+                continue;
+
+            var res = MaskPolygonService.EraseFromPolygon(ann.Points, _eraserPolygonStrokes, imgW, imgH);
+            if (!res.Modified)
+                continue;
+
+            if (res.Polygons.Count == 0)
+            {
+                removals.Add(ann);
+            }
+            else
+            {
+                replacements.Add((ann, res.Polygons[0]));
+                for (int i = 1; i < res.Polygons.Count; i++)
+                {
+                    additions.Add(new AnnotationItem
+                    {
+                        ClassId = ann.ClassId,
+                        ClassName = ann.ClassName,
+                        Kind = AnnotationKind.Polygon,
+                        Source = ann.Source,
+                        Reviewed = ann.Reviewed,
+                        Score = ann.Score,
+                        Points = res.Polygons[i]
+                    });
+                }
+            }
+        }
+
+        if (replacements.Count == 0 && additions.Count == 0 && removals.Count == 0)
+            return;
+
+        AnnotationEditStarted?.Invoke();
+
+        foreach (var (item, newPoints) in replacements)
+        {
+            item.Points = newPoints;
+            item.NotifyVisualChanged();
+        }
+
+        if (removals.Count > 0)
+        {
+            var removeIds = new HashSet<string>(removals.Select(r => r.Id));
+            for (int i = _annotations.Count - 1; i >= 0; i--)
+            {
+                if (removeIds.Contains(_annotations[i].Id))
+                    _annotations.RemoveAt(i);
+            }
+            bool selChanged = false;
+            foreach (var id in removeIds)
+            {
+                if (_selectedIds.Remove(id))
+                    selChanged = true;
+            }
+            if (selChanged)
+                SelectionChanged?.Invoke(_selectedIds.ToList());
+        }
+
+        foreach (var added in additions)
+            _annotations.Add(added);
+
+        AnnotationModified?.Invoke();
+
+        var summaryParts = new List<string>();
+        if (replacements.Count > 0)
+            summaryParts.Add($"cập nhật {replacements.Count} polygon");
+        if (additions.Count > 0)
+            summaryParts.Add($"tách thêm {additions.Count} polygon");
+        if (removals.Count > 0)
+            summaryParts.Add($"xóa {removals.Count} polygon bị tẩy hết");
+
+        if (summaryParts.Count > 0)
+            StatusMessageRequested?.Invoke("Tẩy polygon: " + string.Join(", ", summaryParts) + ".");
+    }
+
+    private ImagePoint ClampImagePointNoSnap(Point p)
+    {
+        if (_imageSource == null) return new ImagePoint(p.X, p.Y);
+        return new ImagePoint(
+            Math.Clamp(p.X, 0, _imageSource.PixelWidth),
+            Math.Clamp(p.Y, 0, _imageSource.PixelHeight));
     }
 
     // =========================================================================
@@ -520,6 +861,24 @@ public class ImageSurface : FrameworkElement
         // Double click handling
         if (e.ClickCount == 2)
         {
+            if (_activeTool == CanvasTool.Brush && _hasBrushMask)
+            {
+                // Undo the stray dot painted on click 1 of this double-click before committing
+                if (!_lastBrushStrokeDragged && _lastBrushDotBackup != null && _brushMask != null &&
+                    _lastBrushDotRect.Width > 0 && _lastBrushDotRect.Height > 0 &&
+                    _lastBrushDotRect.Right <= _brushMask.Cols && _lastBrushDotRect.Bottom <= _brushMask.Rows)
+                {
+                    using var dstRoi = _brushMask.SubMat(_lastBrushDotRect);
+                    _lastBrushDotBackup.CopyTo(dstRoi);
+                }
+                _lastBrushDotBackup?.Dispose();
+                _lastBrushDotBackup = null;
+
+                CommitBrushMask();
+                e.Handled = true;
+                return;
+            }
+
             if (_activeTool is CanvasTool.Polygon or CanvasTool.Line)
             {
                 FinishPolygonOrLine();
@@ -582,6 +941,70 @@ public class ImageSurface : FrameworkElement
                 _draftPoints.Add(new ImagePoint(clampedImg.X, clampedImg.Y));
                 InvalidateVisual();
                 break;
+
+            case CanvasTool.Brush:
+            {
+                EnsureBrushMaskAllocated();
+                var pt = ClampImagePointNoSnap(imgPos);
+                _dragMode = DragMode.BrushPaint;
+                _lastStrokeImg = pt;
+                _lastBrushStrokeDragged = false;
+
+                // Snapshot small patch under initial dot so double-click commit doesn't leave a stray dot
+                int pad = (int)Math.Ceiling(_brushSize * 0.5) + 3;
+                int bx = Math.Clamp((int)Math.Round(pt.X) - pad, 0, _brushMask!.Cols);
+                int by = Math.Clamp((int)Math.Round(pt.Y) - pad, 0, _brushMask.Rows);
+                int bx2 = Math.Clamp((int)Math.Round(pt.X) + pad + 1, bx, _brushMask.Cols);
+                int by2 = Math.Clamp((int)Math.Round(pt.Y) + pad + 1, by, _brushMask.Rows);
+                _lastBrushDotRect = new CvRect(bx, by, Math.Max(0, bx2 - bx), Math.Max(0, by2 - by));
+                _lastBrushDotBackup?.Dispose();
+                _lastBrushDotBackup = (_lastBrushDotRect.Width > 0 && _lastBrushDotRect.Height > 0)
+                    ? _brushMask.SubMat(_lastBrushDotRect).Clone()
+                    : null;
+
+                var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, pt, pt, _brushSize, 255);
+                UpdateBrushOverlayRegion(dirty);
+                if (!_hasBrushMask)
+                {
+                    _hasBrushMask = true;
+                    BrushMaskStateChanged?.Invoke(true);
+                }
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case CanvasTool.Pen:
+            {
+                var pt = ClampImagePointNoSnap(imgPos);
+                _dragMode = DragMode.DrawPen;
+                _penPoints.Clear();
+                _penPoints.Add(pt);
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
+
+            case CanvasTool.Eraser:
+            {
+                var pt = ClampImagePointNoSnap(imgPos);
+                _lastStrokeImg = pt;
+                if (_hasBrushMask && _brushMask != null)
+                {
+                    _dragMode = DragMode.EraseMask;
+                    var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, pt, pt, _brushSize, 0);
+                    UpdateBrushOverlayRegion(dirty);
+                }
+                else
+                {
+                    _dragMode = DragMode.ErasePolygon;
+                    _eraserPolygonStrokes.Clear();
+                    _eraserPolygonStrokes.Add(new StrokeSegment(pt, pt, _brushSize));
+                }
+                CaptureMouse();
+                InvalidateVisual();
+                break;
+            }
 
             case CanvasTool.Line:
                 _draftPoints.Add(new ImagePoint(clampedImg.X, clampedImg.Y));
@@ -915,9 +1338,66 @@ public class ImageSurface : FrameworkElement
                 }
                 break;
 
+            case DragMode.BrushPaint:
+                if (_brushMask != null)
+                {
+                    var cur = ClampImagePointNoSnap(imgPos);
+                    if (double.Hypot(cur.X - _lastStrokeImg.X, cur.Y - _lastStrokeImg.Y) >= 0.5)
+                    {
+                        _lastBrushStrokeDragged = true;
+                        _lastBrushDotBackup?.Dispose();
+                        _lastBrushDotBackup = null;
+                        var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, _lastStrokeImg, cur, _brushSize, 255);
+                        _lastStrokeImg = cur;
+                        UpdateBrushOverlayRegion(dirty);
+                    }
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.EraseMask:
+                if (_brushMask != null)
+                {
+                    var cur = ClampImagePointNoSnap(imgPos);
+                    if (double.Hypot(cur.X - _lastStrokeImg.X, cur.Y - _lastStrokeImg.Y) >= 0.5)
+                    {
+                        var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, _lastStrokeImg, cur, _brushSize, 0);
+                        _lastStrokeImg = cur;
+                        UpdateBrushOverlayRegion(dirty);
+                    }
+                    InvalidateVisual();
+                }
+                break;
+
+            case DragMode.ErasePolygon:
+            {
+                var cur = ClampImagePointNoSnap(imgPos);
+                if (double.Hypot(cur.X - _lastStrokeImg.X, cur.Y - _lastStrokeImg.Y) >= 0.5)
+                {
+                    _eraserPolygonStrokes.Add(new StrokeSegment(_lastStrokeImg, cur, _brushSize));
+                    _lastStrokeImg = cur;
+                }
+                InvalidateVisual();
+                break;
+            }
+
+            case DragMode.DrawPen:
+            {
+                var cur = ClampImagePointNoSnap(imgPos);
+                double minDist = Math.Max(1.0, 1.5 / _zoom);
+                if (_penPoints.Count == 0 ||
+                    double.Hypot(cur.X - _penPoints[^1].X, cur.Y - _penPoints[^1].Y) >= minDist)
+                {
+                    _penPoints.Add(cur);
+                }
+                InvalidateVisual();
+                break;
+            }
+
             case DragMode.None:
                 UpdateCursor();
-                if (_showCrosshair || _draftPoints.Count > 0)
+                if (_showCrosshair || _draftPoints.Count > 0 ||
+                    _activeTool is CanvasTool.Brush or CanvasTool.Eraser)
                     InvalidateVisual();
                 break;
         }
@@ -1007,6 +1487,43 @@ public class ImageSurface : FrameworkElement
             case DragMode.DragVertex:
                 if (_editRecorded)
                     AnnotationModified?.Invoke();
+                break;
+
+            case DragMode.BrushPaint:
+                // Mask accumulates across strokes until explicit commit (Enter, double-click, button, or tool switch)
+                break;
+
+            case DragMode.EraseMask:
+                if (_brushMask != null && !MaskPolygonService.HasNonZeroPixels(_brushMask))
+                {
+                    DisposeBrushMaskInternal(notifyStateChange: true);
+                    StatusMessageRequested?.Invoke("Đã tẩy hết vùng tô tạm.");
+                }
+                break;
+
+            case DragMode.ErasePolygon:
+                ApplyEraserStrokesToExistingPolygons();
+                _eraserPolygonStrokes.Clear();
+                break;
+
+            case DragMode.DrawPen:
+                if (_imageSource != null && _penPoints.Count >= 3)
+                {
+                    var polygons = MaskPolygonService.ExtractPolygonsFromFreehandPath(
+                        _penPoints,
+                        _imageSource.PixelWidth,
+                        _imageSource.PixelHeight);
+                    _penPoints.Clear();
+
+                    if (polygons.Count == 0)
+                        StatusMessageRequested?.Invoke("Nét bút quá nhỏ hoặc chưa tạo vùng kín (≥ 30 px²).");
+                    else
+                        EmitPolygonAnnotations(polygons);
+                }
+                else
+                {
+                    _penPoints.Clear();
+                }
                 break;
         }
 
@@ -1227,7 +1744,7 @@ public class ImageSurface : FrameworkElement
             return;
         }
 
-        if (_activeTool is CanvasTool.Rect or CanvasTool.Obb or CanvasTool.Polygon or CanvasTool.Line or CanvasTool.Point or CanvasTool.Region)
+        if (_activeTool is CanvasTool.Rect or CanvasTool.Obb or CanvasTool.Polygon or CanvasTool.Brush or CanvasTool.Pen or CanvasTool.Eraser or CanvasTool.Line or CanvasTool.Point or CanvasTool.Region)
         {
             Cursor = Cursors.Cross;
             return;
@@ -1295,6 +1812,18 @@ public class ImageSurface : FrameworkElement
             int bw = (int)Math.Round(Math.Abs(_draftCurrentImg.X - _dragStartImg.X));
             int bh = (int)Math.Round(Math.Abs(_draftCurrentImg.Y - _dragStartImg.Y));
             PixelHudChanged?.Invoke($"W {w}   H {h}   X {ix}   Y {iy}   [ {bw} × {bh} ]");
+            return;
+        }
+
+        if (_activeTool == CanvasTool.Brush)
+        {
+            PixelHudChanged?.Invoke($"W {w}   H {h}   X {ix}   Y {iy}   [ Cọ {_brushSize:0}px ]");
+            return;
+        }
+
+        if (_activeTool == CanvasTool.Eraser)
+        {
+            PixelHudChanged?.Invoke($"W {w}   H {h}   X {ix}   Y {iy}   [ Tẩy {_brushSize:0}px ]");
             return;
         }
 
@@ -1386,12 +1915,21 @@ public class ImageSurface : FrameworkElement
                 DrawAnnotation(dc, ann, isSelected: true, dpi);
         }
 
+        // Draw temporary in-progress brush mask overlay (semi-transparent class color)
+        if (_hasBrushMask && _brushOverlayBitmap != null)
+            dc.DrawImage(_brushOverlayBitmap, imgRect);
+
         // Draw active creation drafts
         DrawDrafts(dc, dpi);
 
-        // Crosshair
-        if (_showCrosshair && _mouseInside && _dragMode != DragMode.Pan && _activeTool != CanvasTool.Pan)
-            DrawCrosshair(dc);
+        // Brush / Eraser cursor circle preview or crosshair
+        if (_mouseInside && _dragMode != DragMode.Pan && !_spaceHeld)
+        {
+            if (_activeTool is CanvasTool.Brush or CanvasTool.Eraser)
+                DrawBrushCursorPreview(dc);
+            else if (_showCrosshair && _activeTool != CanvasTool.Pan)
+                DrawCrosshair(dc);
+        }
     }
 
     private void DrawAnnotation(DrawingContext dc, AnnotationItem ann, bool isSelected, double dpi)
@@ -1634,6 +2172,78 @@ public class ImageSurface : FrameworkElement
                     isFirst ? 6.0 : 4.2,
                     isFirst ? 6.0 : 4.2);
             }
+        }
+        else if (_dragMode == DragMode.DrawPen && _penPoints.Count >= 2)
+        {
+            var pts = _penPoints.Select(ImageToScreen).ToList();
+            var closedGeo = BuildPolygonGeometry(pts, closed: true);
+            dc.DrawGeometry(fillBrush, null, closedGeo);
+
+            var openGeo = BuildPolygonGeometry(pts, closed: false);
+            var penStroke = new Pen(strokeBrush, 2.0)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+            dc.DrawGeometry(null, penStroke, openGeo);
+
+            var closePen = new Pen(new SolidColorBrush(Color.FromArgb(150, color.R, color.G, color.B)), 1.3)
+            {
+                DashStyle = DashStyles.Dot
+            };
+            dc.DrawLine(closePen, pts[^1], pts[0]);
+            dc.DrawEllipse(strokeBrush, new Pen(Brushes.White, 1.2), pts[0], 3.5, 3.5);
+        }
+        else if (_dragMode == DragMode.ErasePolygon && _eraserPolygonStrokes.Count > 0)
+        {
+            double strokeWidth = Math.Max(2.0, _brushSize * _zoom);
+            var erasePreviewPen = new Pen(new SolidColorBrush(Color.FromArgb(110, 242, 109, 117)), strokeWidth)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                Point p0 = ImageToScreen(_eraserPolygonStrokes[0].From);
+                ctx.BeginFigure(p0, isFilled: false, isClosed: false);
+                foreach (var seg in _eraserPolygonStrokes)
+                    ctx.LineTo(ImageToScreen(seg.To), isStroked: true, isSmoothJoin: true);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(null, erasePreviewPen, geo);
+        }
+    }
+
+    private void DrawBrushCursorPreview(DrawingContext dc)
+    {
+        double radius = Math.Max(1.5, (_brushSize * 0.5) * _zoom);
+        var haloPen = new Pen(new SolidColorBrush(Color.FromArgb(185, 0, 0, 0)), 2.2);
+
+        if (_activeTool == CanvasTool.Brush)
+        {
+            Color c = PaletteService.GetColorForClass(_activeClassId);
+            var fill = new SolidColorBrush(Color.FromArgb(36, c.R, c.G, c.B));
+            var ringPen = new Pen(new SolidColorBrush(c), 1.4);
+            dc.DrawEllipse(fill, haloPen, _mouseScreenPos, radius, radius);
+            dc.DrawEllipse(null, ringPen, _mouseScreenPos, radius, radius);
+            if (radius >= 6.0)
+                dc.DrawEllipse(new SolidColorBrush(c), null, _mouseScreenPos, 1.5, 1.5);
+        }
+        else
+        {
+            // Eraser: circle outline preview
+            var ringPen = new Pen(new SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), 1.4)
+            {
+                DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0)
+            };
+            dc.DrawEllipse(null, haloPen, _mouseScreenPos, radius, radius);
+            dc.DrawEllipse(null, ringPen, _mouseScreenPos, radius, radius);
+            if (radius >= 6.0)
+                dc.DrawEllipse(Brushes.White, null, _mouseScreenPos, 1.2, 1.2);
         }
     }
 
