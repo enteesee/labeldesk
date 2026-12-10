@@ -26,8 +26,15 @@ public partial class ProjectStatsDialog : Window
         int manualLabels = totalLabels - predictedLabels;
 
         int overlapCount = 0;
+        int tinyCount = 0;
+        int selfIntersectCount = 0;
         foreach (var img in images)
+        {
             overlapCount += GeometryHelper.EvaluateOverlapWarnings(img.Annotations);
+            GeometryHelper.EvaluateQualityIssues(img.Annotations, out int t, out int si);
+            tinyCount += t;
+            selfIntersectCount += si;
+        }
 
         double compPct = totalImages > 0 ? completedImages * 100.0 / totalImages : 0;
         double revPct = totalLabels > 0 ? reviewedLabels * 100.0 / totalLabels : 0;
@@ -41,7 +48,7 @@ public partial class ProjectStatsDialog : Window
         DetailSummaryText.Text =
             $"Ảnh hoàn thành: {completedImages}/{totalImages}  ·  " +
             $"Thủ công: {manualLabels}  ·  AI Predict: {predictedLabels}  ·  " +
-            $"Cảnh báo trùng IoU cao: {overlapCount}";
+            $"Trùng IoU ≥80%: {overlapCount}  ·  Quá nhỏ: {tinyCount}  ·  Polygon tự cắt: {selfIntersectCount}";
 
         var classMap = classes.ToDictionary(c => c.Id, c => c);
         var rows = allAnns

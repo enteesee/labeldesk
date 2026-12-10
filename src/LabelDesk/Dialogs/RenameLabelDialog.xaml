@@ -2,10 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Đổi nhãn đối tượng"
-        Width="380" Height="360"
+        Width="390" Height="370"
         MinWidth="340" MinHeight="310"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal"
         Background="{DynamicResource AppBg}"
         Foreground="{DynamicResource TextMain}"
         FontFamily="Segoe UI Variable Text, Segoe UI"
@@ -20,7 +23,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="CHỌN HOẶC NHẬP TÊN LỚP MỚI" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+        <TextBlock Text="CHỌN HOẶC NHẬP TÊN LỚP MỚI" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
 
         <TextBox x:Name="NameInput"
                  Grid.Row="1"
@@ -44,22 +47,28 @@
                                 Background="{Binding ColorHex, Converter={StaticResource ObjectBrush}}"/>
                         <TextBlock DockPanel.Dock="Right"
                                    Text="{Binding Id, StringFormat='ID {0}'}"
+                                   FontFamily="Cascadia Mono, Consolas"
                                    FontSize="10.5"
-                                   Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                   Foreground="{DynamicResource Muted}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Name}"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Name}"/>
                     </DockPanel>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <DockPanel x:Name="AnglePanel" Grid.Row="3" Margin="0,10,0,0" Visibility="Collapsed">
-            <TextBlock Text="GÓC XOAY OBB (°)" Style="{StaticResource Caption}" Margin="0,0,10,0"/>
-            <TextBox x:Name="AngleInput" Width="90" HorizontalAlignment="Left" Height="28"/>
+        <DockPanel x:Name="AnglePanel" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
+            <TextBlock Text="GÓC XOAY OBB (°)" Style="{StaticResource Caption}" Margin="0,0,12,0"/>
+            <TextBox x:Name="AngleInput" Width="96" HorizontalAlignment="Left" Height="28"/>
         </DockPanel>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="Hủy" MinWidth="74" Margin="0,0,8,0" Click="Cancel_Click"/>
-            <Button Content="Áp dụng" Style="{StaticResource Primary}" MinWidth="84" Click="Ok_Click"/>
+            <Button Content="Hủy" MinWidth="78" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button Content="Áp dụng" Style="{StaticResource Primary}" MinWidth="88" Click="Ok_Click"/>
         </StackPanel>
     </Grid>
 </Window>
