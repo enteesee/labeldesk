@@ -20,6 +20,7 @@ public static class MaskPolygonService
     public const double DefaultEpsilonRatio = 0.004;
     public const double DefaultMinAreaPx = 30.0;
     public const int DefaultMaxPointsPerPolygon = 256;
+    private const long MaxRoiMaskPixels = 16_000_000; // 16 MB safety ceiling for huge (>50,000px) images
 
     /// <summary>
     /// Creates an empty single-channel binary mask (CV_8UC1) initialized to 0.
@@ -220,14 +221,18 @@ public static class MaskPolygonService
         if (roiW < 2 || roiH < 2)
             return new List<List<ImagePoint>>();
 
-        var localPts = ToLocalCvPoints(pathPoints, roiX, roiY, roiW, roiH);
+        double roiScale = ComputeRoiScale(roiW, roiH);
+        int maskW = Math.Max(2, (int)Math.Round(roiW * roiScale));
+        int maskH = Math.Max(2, (int)Math.Round(roiH * roiScale));
+        var localPts = ToLocalCvPoints(pathPoints, roiX, roiY, maskW, maskH, roiScale);
 
-        using var roiMask = CreateEmptyMask(roiW, roiH);
+        using var roiMask = CreateEmptyMask(maskW, maskH);
         Cv2.FillPoly(roiMask, new[] { localPts }, Scalar.All(255), LineTypes.Link8);
         Cv2.Polylines(roiMask, new[] { localPts }, isClosed: true, Scalar.All(255), thickness: 1, LineTypes.Link8);
 
-        var localPolys = ExtractPolygonsFromMask(roiMask, epsilonRatio, minAreaPx, maxPointsPerPolygon);
-        return OffsetPolygons(localPolys, roiX, roiY, imageWidth, imageHeight);
+        double scaledMinArea = Math.Max(4.0, minAreaPx * roiScale * roiScale);
+        var localPolys = ExtractPolygonsFromMask(roiMask, epsilonRatio, scaledMinArea, maxPointsPerPolygon);
+        return OffsetPolygons(localPolys, roiX, roiY, roiScale, imageWidth, imageHeight);
     }
 
     /// <summary>
@@ -274,8 +279,12 @@ public static class MaskPolygonService
         if (!anyStrokeNearRoi)
             return new PolygonEraseResult(false, new List<List<ImagePoint>>());
 
-        var localPts = ToLocalCvPoints(polygonPoints, roiX, roiY, roiW, roiH);
-        using var roiMask = CreateEmptyMask(roiW, roiH);
+        double roiScale = ComputeRoiScale(roiW, roiH);
+        int maskW = Math.Max(2, (int)Math.Round(roiW * roiScale));
+        int maskH = Math.Max(2, (int)Math.Round(roiH * roiScale));
+
+        var localPts = ToLocalCvPoints(polygonPoints, roiX, roiY, maskW, maskH, roiScale);
+        using var roiMask = CreateEmptyMask(maskW, maskH);
         Cv2.FillPoly(roiMask, new[] { localPts }, Scalar.All(255), LineTypes.Link8);
 
         int beforeCount = Cv2.CountNonZero(roiMask);
@@ -284,9 +293,10 @@ public static class MaskPolygonService
 
         foreach (var seg in eraserStrokes)
         {
-            var localFrom = new ImagePoint(seg.From.X - roiX, seg.From.Y - roiY);
-            var localTo = new ImagePoint(seg.To.X - roiX, seg.To.Y - roiY);
-            PaintStrokeSegment(roiMask, localFrom, localTo, seg.DiameterPx, value: 0);
+            var localFrom = new ImagePoint((seg.From.X - roiX) * roiScale, (seg.From.Y - roiY) * roiScale);
+            var localTo = new ImagePoint((seg.To.X - roiX) * roiScale, (seg.To.Y - roiY) * roiScale);
+            double scaledDiam = Math.Max(1.0, seg.DiameterPx * roiScale);
+            PaintStrokeSegment(roiMask, localFrom, localTo, scaledDiam, value: 0);
         }
 
         int afterCount = Cv2.CountNonZero(roiMask);
@@ -296,8 +306,9 @@ public static class MaskPolygonService
         if (afterCount == 0)
             return new PolygonEraseResult(true, new List<List<ImagePoint>>());
 
-        var localPolys = ExtractPolygonsFromMask(roiMask, epsilonRatio, minAreaPx, maxPointsPerPolygon);
-        var worldPolys = OffsetPolygons(localPolys, roiX, roiY, imageWidth, imageHeight);
+        double scaledMinArea = Math.Max(4.0, minAreaPx * roiScale * roiScale);
+        var localPolys = ExtractPolygonsFromMask(roiMask, epsilonRatio, scaledMinArea, maxPointsPerPolygon);
+        var worldPolys = OffsetPolygons(localPolys, roiX, roiY, roiScale, imageWidth, imageHeight);
         return new PolygonEraseResult(true, worldPolys);
     }
 
@@ -326,18 +337,27 @@ public static class MaskPolygonService
         return (x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
 
+    private static double ComputeRoiScale(int roiW, int roiH)
+    {
+        long pixels = (long)roiW * roiH;
+        return pixels > MaxRoiMaskPixels
+            ? Math.Sqrt((double)MaxRoiMaskPixels / pixels)
+            : 1.0;
+    }
+
     private static Point[] ToLocalCvPoints(
         IReadOnlyList<ImagePoint> pts,
         int roiX,
         int roiY,
-        int roiW,
-        int roiH)
+        int maskW,
+        int maskH,
+        double scale)
     {
         var arr = new Point[pts.Count];
         for (int i = 0; i < pts.Count; i++)
         {
-            int lx = Math.Clamp((int)Math.Round(pts[i].X - roiX), 0, roiW - 1);
-            int ly = Math.Clamp((int)Math.Round(pts[i].Y - roiY), 0, roiH - 1);
+            int lx = Math.Clamp((int)Math.Round((pts[i].X - roiX) * scale), 0, maskW - 1);
+            int ly = Math.Clamp((int)Math.Round((pts[i].Y - roiY) * scale), 0, maskH - 1);
             arr[i] = new Point(lx, ly);
         }
         return arr;
@@ -347,9 +367,11 @@ public static class MaskPolygonService
         List<List<ImagePoint>> localPolys,
         int offsetX,
         int offsetY,
+        double scale,
         int imageWidth,
         int imageHeight)
     {
+        double invScale = scale > 1e-9 ? 1.0 / scale : 1.0;
         var worldPolys = new List<List<ImagePoint>>(localPolys.Count);
         foreach (var poly in localPolys)
         {
@@ -357,8 +379,8 @@ public static class MaskPolygonService
             foreach (var p in poly)
             {
                 shifted.Add(new ImagePoint(
-                    Math.Clamp(p.X + offsetX, 0, imageWidth),
-                    Math.Clamp(p.Y + offsetY, 0, imageHeight)));
+                    Math.Clamp(p.X * invScale + offsetX, 0, imageWidth),
+                    Math.Clamp(p.Y * invScale + offsetY, 0, imageHeight)));
             }
             worldPolys.Add(shifted);
         }
