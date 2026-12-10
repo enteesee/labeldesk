@@ -38,6 +38,8 @@ public class ImageSurface : FrameworkElement
         new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     private BitmapSource? _imageSource;
+    private int _originalWidth;
+    private int _originalHeight;
     private IList<AnnotationItem> _annotations = new List<AnnotationItem>();
     private readonly HashSet<string> _selectedIds = new();
 
@@ -70,8 +72,10 @@ public class ImageSurface : FrameworkElement
     private double _panStartOffsetY;
 
     // Draft drawing state (Rect/OBB/Region/Polygon/Polyline)
+    private const double PolygonCloseHitRadiusScreen = 12.0;
     private Point _draftCurrentImg;
     private readonly List<ImagePoint> _draftPoints = new();
+    private bool _isHoveringPolygonStart;
 
     // Brush / Pen / Eraser state (temporary mask only — never persisted as annotation)
     private double _brushSize = 24.0;
@@ -92,6 +96,13 @@ public class ImageSurface : FrameworkElement
     private double _origX, _origY, _origW, _origH, _origAngle;
     private readonly Dictionary<string, AnnotationItem> _moveSnapshots = new();
     private bool _editRecorded;
+
+    // Selected polygon/polyline vertex & edge hover state
+    private string? _selectedVertexAnnotationId;
+    private int _selectedVertexIndex = -1;
+    private int _hoveredVertexIndex = -1;
+    private int _hoveredEdgeIndex = -1;
+    private Point _hoveredEdgeInsertScreenPt;
 
     public ImageSurface()
     {
@@ -120,30 +131,70 @@ public class ImageSurface : FrameworkElement
     // PROPERTIES
     // =========================================================================
 
+    public int OriginalWidth => _originalWidth;
+
+    public int OriginalHeight => _originalHeight;
+
+    public bool HasImage => _imageSource != null && _originalWidth > 0 && _originalHeight > 0;
+
     public BitmapSource? ImageSource
     {
         get => _imageSource;
-        set
+        set => SetImage(value, value?.PixelWidth ?? 0, value?.PixelHeight ?? 0, resetView: false);
+    }
+
+    /// <summary>
+    /// Sets the display bitmap along with the true original image pixel dimensions.
+    /// All annotation coordinates, fit/zoom, scrollbars, snapping, and HUD use OriginalWidth/OriginalHeight.
+    /// </summary>
+    public void SetImage(BitmapSource? displayBitmap, int originalWidth, int originalHeight, bool resetView = true)
+    {
+        int nextOrigW = displayBitmap != null
+            ? (originalWidth > 0 ? originalWidth : displayBitmap.PixelWidth)
+            : 0;
+        int nextOrigH = displayBitmap != null
+            ? (originalHeight > 0 ? originalHeight : displayBitmap.PixelHeight)
+            : 0;
+
+        bool sizeChanged = _imageSource == null || displayBitmap == null ||
+                           _originalWidth != nextOrigW ||
+                           _originalHeight != nextOrigH;
+
+        _imageSource = displayBitmap;
+        _originalWidth = nextOrigW;
+        _originalHeight = nextOrigH;
+
+        if (displayBitmap == null)
         {
-            bool sizeChanged = _imageSource == null || value == null ||
-                               _imageSource.PixelWidth != value.PixelWidth ||
-                               _imageSource.PixelHeight != value.PixelHeight;
-            _imageSource = value;
-            if (value == null)
+            _hasFittedOnce = false;
+            CancelDraft();
+            CancelBrushMask();
+        }
+        else if (resetView || sizeChanged || !_hasFittedOnce)
+        {
+            if (resetView || sizeChanged)
             {
-                _hasFittedOnce = false;
                 CancelDraft();
                 CancelBrushMask();
             }
-            else if (sizeChanged || !_hasFittedOnce)
-            {
-                if (sizeChanged)
-                    CancelBrushMask();
-                FitToView();
-            }
-            InvalidateVisual();
-            UpdateHud();
+            FitToView();
         }
+
+        InvalidateVisual();
+        UpdateHud();
+    }
+
+    /// <summary>
+    /// Swaps only the rendered display bitmap (e.g. Brightness/Contrast/Gamma LUT update)
+    /// without altering OriginalWidth/OriginalHeight, zoom/pan viewport, or active brush mask.
+    /// </summary>
+    public void UpdateDisplayBitmap(BitmapSource displayBitmap)
+    {
+        if (displayBitmap == null) return;
+        _imageSource = displayBitmap;
+        if (_originalWidth <= 0) _originalWidth = displayBitmap.PixelWidth;
+        if (_originalHeight <= 0) _originalHeight = displayBitmap.PixelHeight;
+        InvalidateVisual();
     }
 
     public IList<AnnotationItem> Annotations
@@ -174,6 +225,8 @@ public class ImageSurface : FrameworkElement
                 }
 
                 CancelDraft();
+                ClearSelectedVertex();
+                ClearPolygonEditHover();
                 _activeTool = value;
                 UpdateCursor();
                 UpdateHud();
@@ -268,7 +321,67 @@ public class ImageSurface : FrameworkElement
         }
     }
 
-    public string ActiveClassName { get; set; } = "object";
+    public string ActiveClassName { get; set; } = string.Empty;
+
+    public bool HasSelectedVertex
+    {
+        get
+        {
+            if (_selectedVertexIndex < 0 || string.IsNullOrEmpty(_selectedVertexAnnotationId))
+                return false;
+            if (_selectedIds.Count != 1 || !_selectedIds.Contains(_selectedVertexAnnotationId))
+                return false;
+            var item = _annotations.FirstOrDefault(a => a.Id == _selectedVertexAnnotationId);
+            return item != null &&
+                   item.Kind is AnnotationKind.Polygon or AnnotationKind.Polyline &&
+                   _selectedVertexIndex < item.Points.Count;
+        }
+    }
+
+    public bool DeleteSelectedVertex()
+    {
+        if (!HasSelectedVertex) return false;
+        var item = _annotations.FirstOrDefault(a => a.Id == _selectedVertexAnnotationId);
+        if (item == null) return false;
+
+        int minPts = item.Kind == AnnotationKind.Polygon ? 3 :
+                     item.Kind == AnnotationKind.Polyline ? 2 : int.MaxValue;
+        if (item.Points.Count <= minPts)
+        {
+            StatusMessageRequested?.Invoke(
+                item.Kind == AnnotationKind.Polygon
+                    ? "Polygon cần tối thiểu 3 điểm, không thể xóa thêm."
+                    : "Đường cần tối thiểu 2 điểm, không thể xóa thêm.");
+            return true;
+        }
+
+        AnnotationEditStarted?.Invoke();
+        item.Points.RemoveAt(_selectedVertexIndex);
+        if (item.Points.Count <= minPts)
+            ClearSelectedVertex();
+        else
+            _selectedVertexIndex = Math.Clamp(_selectedVertexIndex, 0, item.Points.Count - 1);
+
+        item.NotifyVisualChanged();
+        AnnotationModified?.Invoke();
+        UpdatePolygonEditHoverState();
+        UpdateCursor();
+        InvalidateVisual();
+        StatusMessageRequested?.Invoke($"Đã xóa 1 đỉnh (còn {item.Points.Count} đỉnh).");
+        return true;
+    }
+
+    public void ClearSelectedVertex()
+    {
+        _selectedVertexAnnotationId = null;
+        _selectedVertexIndex = -1;
+    }
+
+    private void ClearPolygonEditHover()
+    {
+        _hoveredVertexIndex = -1;
+        _hoveredEdgeIndex = -1;
+    }
 
     // =========================================================================
     // SELECTION & VIEWPORT PUBLIC METHODS
@@ -279,6 +392,10 @@ public class ImageSurface : FrameworkElement
         _selectedIds.Clear();
         foreach (var id in ids)
             _selectedIds.Add(id);
+        if (_selectedIds.Count != 1 || (_selectedVertexAnnotationId != null && !_selectedIds.Contains(_selectedVertexAnnotationId)))
+            ClearSelectedVertex();
+        UpdatePolygonEditHoverState();
+        UpdateCursor();
         InvalidateVisual();
         if (raiseEvent)
             SelectionChanged?.Invoke(_selectedIds.ToList());
@@ -289,13 +406,28 @@ public class ImageSurface : FrameworkElement
         if (_spaceHeld != held)
         {
             _spaceHeld = held;
+            bool wasHovering = _isHoveringPolygonStart;
+            UpdatePolygonCloseHoverState();
             UpdateCursor();
+            if (wasHovering != _isHoveringPolygonStart)
+                InvalidateVisual();
         }
+    }
+
+    private double GetMinZoom()
+    {
+        if (!HasImage)
+            return 0.001;
+
+        double availW = Math.Max(32, ActualWidth - 56.0);
+        double availH = Math.Max(32, ActualHeight - 56.0);
+        double fitZoom = Math.Min(availW / _originalWidth, availH / _originalHeight);
+        return Math.Clamp(Math.Min(0.001, fitZoom * 0.25), 0.00001, 0.05);
     }
 
     public void FitToView()
     {
-        if (_imageSource == null || ActualWidth <= 4 || ActualHeight <= 4)
+        if (!HasImage || ActualWidth <= 4 || ActualHeight <= 4)
         {
             _hasFittedOnce = false;
             return;
@@ -305,29 +437,34 @@ public class ImageSurface : FrameworkElement
         double availW = Math.Max(32, ActualWidth - margin * 2);
         double availH = Math.Max(32, ActualHeight - margin * 2);
 
-        double zx = availW / _imageSource.PixelWidth;
-        double zy = availH / _imageSource.PixelHeight;
-        _zoom = Math.Clamp(Math.Min(zx, zy), 0.05, 40.0);
+        double zx = availW / _originalWidth;
+        double zy = availH / _originalHeight;
+        _zoom = Math.Clamp(Math.Min(zx, zy), GetMinZoom(), 40.0);
 
-        double imgW = _imageSource.PixelWidth * _zoom;
-        double imgH = _imageSource.PixelHeight * _zoom;
+        double imgW = _originalWidth * _zoom;
+        double imgH = _originalHeight * _zoom;
         _offsetX = (ActualWidth - imgW) * 0.5;
         _offsetY = (ActualHeight - imgH) * 0.5;
         _hasFittedOnce = true;
 
         ApplyScalingMode();
+        UpdatePolygonCloseHoverState();
+        UpdatePolygonEditHoverState();
+        UpdateCursor();
         InvalidateVisual();
         ViewportChanged?.Invoke();
     }
 
     public void ActualPixels()
     {
-        if (_imageSource == null || ActualWidth <= 4 || ActualHeight <= 4) return;
+        if (!HasImage || ActualWidth <= 4 || ActualHeight <= 4) return;
         _zoom = 1.0;
-        _offsetX = (ActualWidth - _imageSource.PixelWidth) * 0.5;
-        _offsetY = (ActualHeight - _imageSource.PixelHeight) * 0.5;
+        _offsetX = (ActualWidth - _originalWidth) * 0.5;
+        _offsetY = (ActualHeight - _originalHeight) * 0.5;
         _hasFittedOnce = true;
         ApplyScalingMode();
+        UpdatePolygonCloseHoverState();
+        UpdateCursor();
         InvalidateVisual();
         ViewportChanged?.Invoke();
     }
@@ -343,7 +480,7 @@ public class ImageSurface : FrameworkElement
         double pad = 2.2;
         double zx = ActualWidth / (bw * pad);
         double zy = ActualHeight / (bh * pad);
-        _zoom = Math.Clamp(Math.Min(zx, zy), 0.1, 20.0);
+        _zoom = Math.Clamp(Math.Min(zx, zy), GetMinZoom(), 20.0);
 
         double cx = bx + bw * 0.5;
         double cy = by + bh * 0.5;
@@ -351,6 +488,7 @@ public class ImageSurface : FrameworkElement
         _offsetY = ActualHeight * 0.5 - cy * _zoom;
 
         ApplyScalingMode();
+        UpdatePolygonEditHoverState();
         InvalidateVisual();
         ViewportChanged?.Invoke();
     }
@@ -360,8 +498,8 @@ public class ImageSurface : FrameworkElement
         if (_imageSource == null) return;
         Point anchor = screenAnchor ?? new Point(ActualWidth * 0.5, ActualHeight * 0.5);
         double oldZoom = _zoom;
-        double newZoom = Math.Clamp(_zoom * factor, 0.05, 40.0);
-        if (Math.Abs(newZoom - oldZoom) < 1e-6) return;
+        double newZoom = Math.Clamp(_zoom * factor, GetMinZoom(), 40.0);
+        if (Math.Abs(newZoom - oldZoom) < 1e-9) return;
 
         double imgX = (anchor.X - _offsetX) / oldZoom;
         double imgY = (anchor.Y - _offsetY) / oldZoom;
@@ -371,6 +509,9 @@ public class ImageSurface : FrameworkElement
         _offsetY = anchor.Y - imgY * _zoom;
 
         ApplyScalingMode();
+        UpdatePolygonCloseHoverState();
+        UpdatePolygonEditHoverState();
+        UpdateCursor();
         InvalidateVisual();
         ViewportChanged?.Invoke();
     }
@@ -378,11 +519,11 @@ public class ImageSurface : FrameworkElement
     public (bool NeedH, double HMax, double HVal, double HViewport,
             bool NeedV, double VMax, double VVal, double VViewport) GetScrollMetrics()
     {
-        if (_imageSource == null || ActualWidth <= 0 || ActualHeight <= 0)
+        if (!HasImage || ActualWidth <= 0 || ActualHeight <= 0)
             return (false, 0, 0, 0, false, 0, 0, 0);
 
-        double imgW = _imageSource.PixelWidth * _zoom;
-        double imgH = _imageSource.PixelHeight * _zoom;
+        double imgW = _originalWidth * _zoom;
+        double imgH = _originalHeight * _zoom;
 
         bool needH = imgW > ActualWidth + 1;
         bool needV = imgH > ActualHeight + 1;
@@ -398,15 +539,17 @@ public class ImageSurface : FrameworkElement
 
     public void SetScrollOffsets(double hVal, double vVal)
     {
-        if (_imageSource == null) return;
-        double imgW = _imageSource.PixelWidth * _zoom;
-        double imgH = _imageSource.PixelHeight * _zoom;
+        if (!HasImage) return;
+        double imgW = _originalWidth * _zoom;
+        double imgH = _originalHeight * _zoom;
 
         if (imgW > ActualWidth + 1)
             _offsetX = -hVal;
         if (imgH > ActualHeight + 1)
             _offsetY = -vVal;
 
+        UpdatePolygonCloseHoverState();
+        UpdateCursor();
         InvalidateVisual();
     }
 
@@ -423,6 +566,8 @@ public class ImageSurface : FrameworkElement
                 Points = _draftPoints.Select(p => p.Clone()).ToList()
             };
             _draftPoints.Clear();
+            _isHoveringPolygonStart = false;
+            UpdateCursor();
             InvalidateVisual();
             AnnotationCreated?.Invoke(ann);
             return true;
@@ -439,6 +584,8 @@ public class ImageSurface : FrameworkElement
                 Points = _draftPoints.Select(p => p.Clone()).ToList()
             };
             _draftPoints.Clear();
+            _isHoveringPolygonStart = false;
+            UpdateCursor();
             InvalidateVisual();
             AnnotationCreated?.Invoke(ann);
             return true;
@@ -451,6 +598,8 @@ public class ImageSurface : FrameworkElement
     {
         if (_draftPoints.Count == 0) return false;
         _draftPoints.RemoveAt(_draftPoints.Count - 1);
+        UpdatePolygonCloseHoverState();
+        UpdateCursor();
         InvalidateVisual();
         return true;
     }
@@ -461,6 +610,11 @@ public class ImageSurface : FrameworkElement
         if (_draftPoints.Count > 0)
         {
             _draftPoints.Clear();
+            changed = true;
+        }
+        if (_isHoveringPolygonStart)
+        {
+            _isHoveringPolygonStart = false;
             changed = true;
         }
         if (_penPoints.Count > 0)
@@ -482,20 +636,44 @@ public class ImageSurface : FrameworkElement
         }
 
         if (changed)
+        {
+            UpdateCursor();
             InvalidateVisual();
+        }
     }
 
     /// <summary>
     /// Extracts outer contour polygon(s) from the accumulated temporary brush mask,
-    /// clears the temporary mask, and emits standard Polygon annotation(s).
+    /// maps coordinates back to original image pixel space, clears the temporary mask,
+    /// and emits standard Polygon annotation(s).
     /// </summary>
     public bool CommitBrushMask()
     {
-        if (!_hasBrushMask || _brushMask == null || _imageSource == null)
+        if (!_hasBrushMask || _brushMask == null || !HasImage)
             return false;
 
-        var polygons = MaskPolygonService.ExtractPolygonsFromMask(_brushMask);
+        double sx = BrushMaskScaleX;
+        double sy = BrushMaskScaleY;
+        int origW = _originalWidth;
+        int origH = _originalHeight;
+        double minMaskArea = Math.Max(4.0, MaskPolygonService.DefaultMinAreaPx * sx * sy);
+
+        var polygons = MaskPolygonService.ExtractPolygonsFromMask(_brushMask, minAreaPx: minMaskArea);
         DisposeBrushMaskInternal(notifyStateChange: true);
+
+        if (polygons.Count > 0 && (Math.Abs(sx - 1.0) > 1e-6 || Math.Abs(sy - 1.0) > 1e-6))
+        {
+            double invX = 1.0 / sx;
+            double invY = 1.0 / sy;
+            foreach (var poly in polygons)
+            {
+                foreach (var pt in poly)
+                {
+                    pt.X = Math.Clamp(pt.X * invX, 0, origW);
+                    pt.Y = Math.Clamp(pt.Y * invY, 0, origH);
+                }
+            }
+        }
 
         if (polygons.Count == 0)
         {
@@ -550,9 +728,25 @@ public class ImageSurface : FrameworkElement
         }
     }
 
+    private double BrushMaskScaleX => _brushMask != null && _originalWidth > 0
+        ? _brushMask.Cols / (double)_originalWidth
+        : 1.0;
+
+    private double BrushMaskScaleY => _brushMask != null && _originalHeight > 0
+        ? _brushMask.Rows / (double)_originalHeight
+        : 1.0;
+
+    private ImagePoint OriginalToBrushMask(ImagePoint p) =>
+        new(p.X * BrushMaskScaleX, p.Y * BrushMaskScaleY);
+
+    private double OriginalDiameterToBrushMask(double diameterPx) =>
+        Math.Max(1.0, diameterPx * Math.Sqrt(BrushMaskScaleX * BrushMaskScaleY));
+
     private void EnsureBrushMaskAllocated()
     {
-        if (_imageSource == null) return;
+        if (!HasImage || _imageSource == null) return;
+        // Allocate temporary brush mask at bounded display bitmap resolution so huge (>50,000px) images never OOM;
+        // CommitBrushMask maps contour vertices back to exact OriginalWidth/OriginalHeight coordinates.
         int w = _imageSource.PixelWidth;
         int h = _imageSource.PixelHeight;
         if (_brushMask != null && _brushMask.Cols == w && _brushMask.Rows == h && _brushOverlayBitmap != null)
@@ -642,20 +836,20 @@ public class ImageSurface : FrameworkElement
 
     private void ApplyEraserStrokesToExistingPolygons()
     {
-        if (_imageSource == null || _eraserPolygonStrokes.Count == 0)
+        if (!HasImage || _eraserPolygonStrokes.Count == 0)
             return;
 
-        int imgW = _imageSource.PixelWidth;
-        int imgH = _imageSource.PixelHeight;
+        int imgW = _originalWidth;
+        int imgH = _originalHeight;
 
         var replacements = new List<(AnnotationItem Item, List<ImagePoint> NewPoints)>();
         var additions = new List<AnnotationItem>();
         var removals = new List<AnnotationItem>();
 
-        // Safe: strictly operate on AnnotationKind.Polygon only (never Rect/Obb/Polyline/Point)
+        // Safe: strictly operate on visible AnnotationKind.Polygon only (never Rect/Obb/Polyline/Point)
         foreach (var ann in _annotations)
         {
-            if (ann.Kind != AnnotationKind.Polygon || ann.Points.Count < 3)
+            if (ann.IsHidden || ann.Kind != AnnotationKind.Polygon || ann.Points.Count < 3)
                 continue;
 
             var res = MaskPolygonService.EraseFromPolygon(ann.Points, _eraserPolygonStrokes, imgW, imgH);
@@ -733,10 +927,10 @@ public class ImageSurface : FrameworkElement
 
     private ImagePoint ClampImagePointNoSnap(Point p)
     {
-        if (_imageSource == null) return new ImagePoint(p.X, p.Y);
+        if (!HasImage) return new ImagePoint(p.X, p.Y);
         return new ImagePoint(
-            Math.Clamp(p.X, 0, _imageSource.PixelWidth),
-            Math.Clamp(p.Y, 0, _imageSource.PixelHeight));
+            Math.Clamp(p.X, 0, _originalWidth),
+            Math.Clamp(p.Y, 0, _originalHeight));
     }
 
     // =========================================================================
@@ -749,18 +943,21 @@ public class ImageSurface : FrameworkElement
 
     private Point ClampAndSnapImagePoint(Point p)
     {
-        if (_imageSource == null) return p;
+        if (!HasImage) return p;
         double snapThresh = 8.0 / _zoom;
-        double x = GeometryHelper.SnapToImageEdge(p.X, _imageSource.PixelWidth, snapThresh, _snapToEdges);
-        double y = GeometryHelper.SnapToImageEdge(p.Y, _imageSource.PixelHeight, snapThresh, _snapToEdges);
+        double x = GeometryHelper.SnapToImageEdge(p.X, _originalWidth, snapThresh, _snapToEdges);
+        double y = GeometryHelper.SnapToImageEdge(p.Y, _originalHeight, snapThresh, _snapToEdges);
         return new Point(x, y);
     }
 
     private void ApplyScalingMode()
     {
+        bool isUnscaled = _imageSource != null &&
+                          _imageSource.PixelWidth == _originalWidth &&
+                          _imageSource.PixelHeight == _originalHeight;
         RenderOptions.SetBitmapScalingMode(
             this,
-            _zoom >= 4.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+            isUnscaled && _zoom >= 4.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
@@ -795,6 +992,7 @@ public class ImageSurface : FrameworkElement
         base.OnMouseEnter(e);
         _mouseInside = true;
         _mouseScreenPos = e.GetPosition(this);
+        UpdatePolygonCloseHoverState();
         UpdateCursor();
         UpdateHud();
         InvalidateVisual();
@@ -804,6 +1002,9 @@ public class ImageSurface : FrameworkElement
     {
         base.OnMouseLeave(e);
         _mouseInside = false;
+        _isHoveringPolygonStart = false;
+        ClearPolygonEditHover();
+        UpdateCursor();
         UpdateHud();
         InvalidateVisual();
     }
@@ -822,6 +1023,7 @@ public class ImageSurface : FrameworkElement
             (e.ChangedButton == MouseButton.Left && (_spaceHeld || _activeTool == CanvasTool.Pan)))
         {
             _dragMode = DragMode.Pan;
+            _isHoveringPolygonStart = false;
             _dragStartScreen = pos;
             _panStartOffsetX = _offsetX;
             _panStartOffsetY = _offsetY;
@@ -888,12 +1090,6 @@ public class ImageSurface : FrameworkElement
 
             if (_activeTool == CanvasTool.Select)
             {
-                if (TryInsertVertexOnSelectedEdge(pos))
-                {
-                    e.Handled = true;
-                    return;
-                }
-
                 var hitAnn = HitTestAnnotation(imgPos);
                 if (hitAnn != null)
                 {
@@ -928,17 +1124,15 @@ public class ImageSurface : FrameworkElement
                 break;
 
             case CanvasTool.Polygon:
-                if (_draftPoints.Count >= 3)
+                if (IsNearPolygonStart(pos))
                 {
-                    Point firstScreen = ImageToScreen(_draftPoints[0]);
-                    if ((firstScreen - pos).Length <= 11.0)
-                    {
-                        FinishPolygonOrLine();
-                        e.Handled = true;
-                        return;
-                    }
+                    FinishPolygonOrLine();
+                    e.Handled = true;
+                    return;
                 }
                 _draftPoints.Add(new ImagePoint(clampedImg.X, clampedImg.Y));
+                UpdatePolygonCloseHoverState();
+                UpdateCursor();
                 InvalidateVisual();
                 break;
 
@@ -946,23 +1140,25 @@ public class ImageSurface : FrameworkElement
             {
                 EnsureBrushMaskAllocated();
                 var pt = ClampImagePointNoSnap(imgPos);
+                var maskPt = OriginalToBrushMask(pt);
+                double maskDiam = OriginalDiameterToBrushMask(_brushSize);
                 _dragMode = DragMode.BrushPaint;
                 _lastStrokeImg = pt;
                 _lastBrushStrokeDragged = false;
 
                 // Snapshot small patch under initial dot so double-click commit doesn't leave a stray dot
-                int pad = (int)Math.Ceiling(_brushSize * 0.5) + 3;
-                int bx = Math.Clamp((int)Math.Round(pt.X) - pad, 0, _brushMask!.Cols);
-                int by = Math.Clamp((int)Math.Round(pt.Y) - pad, 0, _brushMask.Rows);
-                int bx2 = Math.Clamp((int)Math.Round(pt.X) + pad + 1, bx, _brushMask.Cols);
-                int by2 = Math.Clamp((int)Math.Round(pt.Y) + pad + 1, by, _brushMask.Rows);
+                int pad = (int)Math.Ceiling(maskDiam * 0.5) + 3;
+                int bx = Math.Clamp((int)Math.Round(maskPt.X) - pad, 0, _brushMask!.Cols);
+                int by = Math.Clamp((int)Math.Round(maskPt.Y) - pad, 0, _brushMask.Rows);
+                int bx2 = Math.Clamp((int)Math.Round(maskPt.X) + pad + 1, bx, _brushMask.Cols);
+                int by2 = Math.Clamp((int)Math.Round(maskPt.Y) + pad + 1, by, _brushMask.Rows);
                 _lastBrushDotRect = new CvRect(bx, by, Math.Max(0, bx2 - bx), Math.Max(0, by2 - by));
                 _lastBrushDotBackup?.Dispose();
                 _lastBrushDotBackup = (_lastBrushDotRect.Width > 0 && _lastBrushDotRect.Height > 0)
                     ? _brushMask.SubMat(_lastBrushDotRect).Clone()
                     : null;
 
-                var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, pt, pt, _brushSize, 255);
+                var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, maskPt, maskPt, maskDiam, 255);
                 UpdateBrushOverlayRegion(dirty);
                 if (!_hasBrushMask)
                 {
@@ -992,7 +1188,9 @@ public class ImageSurface : FrameworkElement
                 if (_hasBrushMask && _brushMask != null)
                 {
                     _dragMode = DragMode.EraseMask;
-                    var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, pt, pt, _brushSize, 0);
+                    var maskPt = OriginalToBrushMask(pt);
+                    double maskDiam = OriginalDiameterToBrushMask(_brushSize);
+                    var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, maskPt, maskPt, maskDiam, 0);
                     UpdateBrushOverlayRegion(dirty);
                 }
                 else
@@ -1040,13 +1238,22 @@ public class ImageSurface : FrameworkElement
         // 1. Check handles on currently selected items first
         if (_selectedIds.Count == 1)
         {
-            var sel = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+            var sel = _annotations.FirstOrDefault(a => !a.IsHidden && _selectedIds.Contains(a.Id));
             if (sel != null)
             {
                 if (TryBeginHandleDrag(sel, screenPos, imgPos))
                     return;
+
+                // Single-click on an edge of a selected Polygon/Polyline inserts a vertex and lets user drag it immediately
+                if (sel.Kind is AnnotationKind.Polygon or AnnotationKind.Polyline &&
+                    TryInsertAndDragVertexOnEdge(sel, screenPos, imgPos))
+                {
+                    return;
+                }
             }
         }
+
+        ClearSelectedVertex();
 
         // 2. Hit test annotation bodies
         var hit = HitTestAnnotation(imgPos);
@@ -1155,14 +1362,24 @@ public class ImageSurface : FrameworkElement
         {
             for (int i = 0; i < item.Points.Count; i++)
             {
-                if ((ImageToScreen(item.Points[i]) - screenPos).Length <= hitR)
+                if ((ImageToScreen(item.Points[i]) - screenPos).Length <= hitR + 1.0)
                 {
                     _dragMode = DragMode.DragVertex;
                     _editingItem = item;
                     _activeHandleIndex = i;
+                    if (item.Kind is AnnotationKind.Polygon or AnnotationKind.Polyline)
+                    {
+                        _selectedVertexAnnotationId = item.Id;
+                        _selectedVertexIndex = i;
+                    }
+                    else
+                    {
+                        ClearSelectedVertex();
+                    }
                     _dragStartImg = imgPos;
                     _editRecorded = false;
                     CaptureMouse();
+                    InvalidateVisual();
                     return true;
                 }
             }
@@ -1171,38 +1388,51 @@ public class ImageSurface : FrameworkElement
         return false;
     }
 
-    private bool TryInsertVertexOnSelectedEdge(Point screenPos)
+    private bool TryInsertAndDragVertexOnEdge(AnnotationItem item, Point screenPos, Point imgPos)
     {
-        if (_selectedIds.Count != 1) return false;
-        var item = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
-        if (item == null || item.Kind is not (AnnotationKind.Polygon or AnnotationKind.Polyline))
+        if (item.Kind is not (AnnotationKind.Polygon or AnnotationKind.Polyline))
             return false;
 
         int count = item.Points.Count;
         int segCount = item.Kind == AnnotationKind.Polygon ? count : count - 1;
-        double bestDist = 8.0;
+        if (segCount <= 0) return false;
+
+        double bestDist = 8.5;
         int insertAt = -1;
+        Point bestProjScreen = screenPos;
 
         for (int i = 0; i < segCount; i++)
         {
             Point a = ImageToScreen(item.Points[i]);
             Point b = ImageToScreen(item.Points[(i + 1) % count]);
-            double d = GeometryHelper.DistancePointToSegment(screenPos.X, screenPos.Y, a.X, a.Y, b.X, b.Y);
+            var (d, px, py) = GeometryHelper.ProjectPointToSegment(screenPos.X, screenPos.Y, a.X, a.Y, b.X, b.Y);
             if (d < bestDist)
             {
                 bestDist = d;
                 insertAt = i + 1;
+                bestProjScreen = new Point(px, py);
             }
         }
 
         if (insertAt >= 0)
         {
-            Point imgPt = ClampAndSnapImagePoint(ScreenToImage(screenPos));
+            Point imgPt = ClampAndSnapImagePoint(ScreenToImage(bestProjScreen));
             AnnotationEditStarted?.Invoke();
             item.Points.Insert(insertAt, new ImagePoint(imgPt.X, imgPt.Y));
             item.NotifyVisualChanged();
-            AnnotationModified?.Invoke();
+
+            _selectedVertexAnnotationId = item.Id;
+            _selectedVertexIndex = insertAt;
+            _dragMode = DragMode.DragVertex;
+            _editingItem = item;
+            _activeHandleIndex = insertAt;
+            _dragStartImg = imgPos;
+            _editRecorded = true; // Undo snapshot already recorded before insertion
+            CaptureMouse();
+
+            UpdatePolygonEditHoverState();
             InvalidateVisual();
+            StatusMessageRequested?.Invoke($"Đã thêm đỉnh #{insertAt + 1} (tổng {item.Points.Count} đỉnh). Kéo để chỉnh hoặc Delete/chuột phải để xóa.");
             return true;
         }
 
@@ -1212,22 +1442,37 @@ public class ImageSurface : FrameworkElement
     private bool TryDeleteVertexAt(Point screenPos)
     {
         if (_selectedIds.Count != 1) return false;
-        var item = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
-        if (item == null) return false;
+        var item = _annotations.FirstOrDefault(a => !a.IsHidden && _selectedIds.Contains(a.Id));
+        if (item == null || item.Kind is not (AnnotationKind.Polygon or AnnotationKind.Polyline)) return false;
 
-        int minPts = item.Kind == AnnotationKind.Polygon ? 3 :
-                     item.Kind == AnnotationKind.Polyline ? 2 : int.MaxValue;
-        if (item.Points.Count <= minPts) return false;
+        int minPts = item.Kind == AnnotationKind.Polygon ? 3 : 2;
 
         for (int i = 0; i < item.Points.Count; i++)
         {
-            if ((ImageToScreen(item.Points[i]) - screenPos).Length <= 9.0)
+            if ((ImageToScreen(item.Points[i]) - screenPos).Length <= 10.0)
             {
+                if (item.Points.Count <= minPts)
+                {
+                    StatusMessageRequested?.Invoke(
+                        item.Kind == AnnotationKind.Polygon
+                            ? "Polygon cần tối thiểu 3 điểm, không thể xóa thêm."
+                            : "Đường cần tối thiểu 2 điểm, không thể xóa thêm.");
+                    return true;
+                }
+
                 AnnotationEditStarted?.Invoke();
                 item.Points.RemoveAt(i);
+                if (_selectedVertexAnnotationId == item.Id)
+                {
+                    if (_selectedVertexIndex == i) ClearSelectedVertex();
+                    else if (_selectedVertexIndex > i) _selectedVertexIndex--;
+                }
                 item.NotifyVisualChanged();
                 AnnotationModified?.Invoke();
+                UpdatePolygonEditHoverState();
+                UpdateCursor();
                 InvalidateVisual();
+                StatusMessageRequested?.Invoke($"Đã xóa 1 đỉnh (còn {item.Points.Count} đỉnh).");
                 return true;
             }
         }
@@ -1268,8 +1513,8 @@ public class ImageSurface : FrameworkElement
                     double dy = _draftCurrentImg.Y - _dragStartImg.Y;
                     double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
                     _draftCurrentImg = new Point(
-                        Math.Clamp(_dragStartImg.X + Math.Sign(dx == 0 ? 1 : dx) * side, 0, _imageSource.PixelWidth),
-                        Math.Clamp(_dragStartImg.Y + Math.Sign(dy == 0 ? 1 : dy) * side, 0, _imageSource.PixelHeight));
+                        Math.Clamp(_dragStartImg.X + Math.Sign(dx == 0 ? 1 : dx) * side, 0, _originalWidth),
+                        Math.Clamp(_dragStartImg.Y + Math.Sign(dy == 0 ? 1 : dy) * side, 0, _originalHeight));
                 }
                 InvalidateVisual();
                 break;
@@ -1287,7 +1532,7 @@ public class ImageSurface : FrameworkElement
                 {
                     if (!_moveSnapshots.TryGetValue(ann.Id, out var snap)) continue;
                     var moved = snap.Clone();
-                    moved.Translate(dx, dy, _imageSource.PixelWidth, _imageSource.PixelHeight);
+                    moved.Translate(dx, dy, _originalWidth, _originalHeight);
                     ann.X = moved.X;
                     ann.Y = moved.Y;
                     ann.Points = moved.Points;
@@ -1347,7 +1592,12 @@ public class ImageSurface : FrameworkElement
                         _lastBrushStrokeDragged = true;
                         _lastBrushDotBackup?.Dispose();
                         _lastBrushDotBackup = null;
-                        var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, _lastStrokeImg, cur, _brushSize, 255);
+                        var dirty = MaskPolygonService.PaintStrokeSegment(
+                            _brushMask,
+                            OriginalToBrushMask(_lastStrokeImg),
+                            OriginalToBrushMask(cur),
+                            OriginalDiameterToBrushMask(_brushSize),
+                            255);
                         _lastStrokeImg = cur;
                         UpdateBrushOverlayRegion(dirty);
                     }
@@ -1361,7 +1611,12 @@ public class ImageSurface : FrameworkElement
                     var cur = ClampImagePointNoSnap(imgPos);
                     if (double.Hypot(cur.X - _lastStrokeImg.X, cur.Y - _lastStrokeImg.Y) >= 0.5)
                     {
-                        var dirty = MaskPolygonService.PaintStrokeSegment(_brushMask, _lastStrokeImg, cur, _brushSize, 0);
+                        var dirty = MaskPolygonService.PaintStrokeSegment(
+                            _brushMask,
+                            OriginalToBrushMask(_lastStrokeImg),
+                            OriginalToBrushMask(cur),
+                            OriginalDiameterToBrushMask(_brushSize),
+                            0);
                         _lastStrokeImg = cur;
                         UpdateBrushOverlayRegion(dirty);
                     }
@@ -1395,11 +1650,21 @@ public class ImageSurface : FrameworkElement
             }
 
             case DragMode.None:
+            {
+                int prevHoverV = _hoveredVertexIndex;
+                int prevHoverE = _hoveredEdgeIndex;
+                Point prevEdgePt = _hoveredEdgeInsertScreenPt;
+                UpdatePolygonCloseHoverState();
+                UpdatePolygonEditHoverState();
                 UpdateCursor();
-                if (_showCrosshair || _draftPoints.Count > 0 ||
+                bool editHoverChanged = prevHoverV != _hoveredVertexIndex ||
+                                        prevHoverE != _hoveredEdgeIndex ||
+                                        (_hoveredEdgeIndex >= 0 && (prevEdgePt - _hoveredEdgeInsertScreenPt).Length > 0.5);
+                if (_showCrosshair || _draftPoints.Count > 0 || editHoverChanged ||
                     _activeTool is CanvasTool.Brush or CanvasTool.Eraser)
                     InvalidateVisual();
                 break;
+            }
         }
 
         UpdateHud();
@@ -1507,12 +1772,12 @@ public class ImageSurface : FrameworkElement
                 break;
 
             case DragMode.DrawPen:
-                if (_imageSource != null && _penPoints.Count >= 3)
+                if (HasImage && _penPoints.Count >= 3)
                 {
                     var polygons = MaskPolygonService.ExtractPolygonsFromFreehandPath(
                         _penPoints,
-                        _imageSource.PixelWidth,
-                        _imageSource.PixelHeight);
+                        _originalWidth,
+                        _originalHeight);
                     _penPoints.Clear();
 
                     if (polygons.Count == 0)
@@ -1531,6 +1796,8 @@ public class ImageSurface : FrameworkElement
         _activeHandleIndex = -1;
         _moveSnapshots.Clear();
         _editRecorded = false;
+        UpdatePolygonCloseHoverState();
+        UpdatePolygonEditHoverState();
         UpdateCursor();
         InvalidateVisual();
         UpdateHud();
@@ -1584,10 +1851,10 @@ public class ImageSurface : FrameworkElement
             else if (_activeHandleIndex == 6) { left = right - nw; bottom = top + nh; }
         }
 
-        double nx1 = Math.Clamp(Math.Min(left, right), 0, _imageSource.PixelWidth);
-        double ny1 = Math.Clamp(Math.Min(top, bottom), 0, _imageSource.PixelHeight);
-        double nx2 = Math.Clamp(Math.Max(left, right), 0, _imageSource.PixelWidth);
-        double ny2 = Math.Clamp(Math.Max(top, bottom), 0, _imageSource.PixelHeight);
+        double nx1 = Math.Clamp(Math.Min(left, right), 0, _originalWidth);
+        double ny1 = Math.Clamp(Math.Min(top, bottom), 0, _originalHeight);
+        double nx2 = Math.Clamp(Math.Max(left, right), 0, _originalWidth);
+        double ny2 = Math.Clamp(Math.Max(top, bottom), 0, _originalHeight);
 
         if (nx2 - nx1 >= 3 && ny2 - ny1 >= 3)
         {
@@ -1663,6 +1930,7 @@ public class ImageSurface : FrameworkElement
 
         foreach (var ann in _annotations)
         {
+            if (ann.IsHidden) continue;
             bool hit = false;
             double area = double.MaxValue;
 
@@ -1736,9 +2004,91 @@ public class ImageSurface : FrameworkElement
         return false;
     }
 
+    private bool IsNearPolygonStart(Point screenPos)
+    {
+        if (_imageSource == null || _activeTool != CanvasTool.Polygon || _draftPoints.Count < 3)
+            return false;
+
+        double hitRadiusImg = PolygonCloseHitRadiusScreen / Math.Max(_zoom, 1e-6);
+        Point imgPos = ScreenToImage(screenPos);
+        double dx = imgPos.X - _draftPoints[0].X;
+        double dy = imgPos.Y - _draftPoints[0].Y;
+        return double.Hypot(dx, dy) <= hitRadiusImg;
+    }
+
+    private void UpdatePolygonCloseHoverState()
+    {
+        _isHoveringPolygonStart = _mouseInside
+            && _dragMode == DragMode.None
+            && !_spaceHeld
+            && IsNearPolygonStart(_mouseScreenPos);
+    }
+
+    private void UpdatePolygonEditHoverState()
+    {
+        _hoveredVertexIndex = -1;
+        _hoveredEdgeIndex = -1;
+
+        if (!_mouseInside || _imageSource == null || _activeTool != CanvasTool.Select ||
+            _dragMode != DragMode.None || _spaceHeld || _selectedIds.Count != 1)
+            return;
+
+        var sel = _annotations.FirstOrDefault(a => !a.IsHidden && _selectedIds.Contains(a.Id));
+        if (sel == null || sel.Kind is not (AnnotationKind.Polygon or AnnotationKind.Polyline))
+            return;
+
+        const double vertexHitR = 10.0;
+        for (int i = 0; i < sel.Points.Count; i++)
+        {
+            if ((ImageToScreen(sel.Points[i]) - _mouseScreenPos).Length <= vertexHitR)
+            {
+                _hoveredVertexIndex = i;
+                return;
+            }
+        }
+
+        int count = sel.Points.Count;
+        int segCount = sel.Kind == AnnotationKind.Polygon ? count : count - 1;
+        double bestDist = 8.5;
+        int bestSeg = -1;
+        Point bestProj = default;
+
+        for (int i = 0; i < segCount; i++)
+        {
+            Point a = ImageToScreen(sel.Points[i]);
+            Point b = ImageToScreen(sel.Points[(i + 1) % count]);
+            var (d, px, py) = GeometryHelper.ProjectPointToSegment(_mouseScreenPos.X, _mouseScreenPos.Y, a.X, a.Y, b.X, b.Y);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bestSeg = i;
+                bestProj = new Point(px, py);
+            }
+        }
+
+        if (bestSeg >= 0)
+        {
+            _hoveredEdgeIndex = bestSeg;
+            _hoveredEdgeInsertScreenPt = bestProj;
+        }
+    }
+
+    private Color GetThemeAccentColor()
+    {
+        if (TryFindResource("Accent") is SolidColorBrush brush)
+            return brush.Color;
+        return Color.FromRgb(0x29, 0xB6, 0xF6);
+    }
+
     private void UpdateCursor()
     {
         if (_dragMode == DragMode.Pan || _spaceHeld || _activeTool == CanvasTool.Pan)
+        {
+            Cursor = Cursors.Hand;
+            return;
+        }
+
+        if (_isHoveringPolygonStart)
         {
             Cursor = Cursors.Hand;
             return;
@@ -1750,10 +2100,10 @@ public class ImageSurface : FrameworkElement
             return;
         }
 
-        // Select tool: show resize cursor when hovering handle
+        // Select tool: show resize / vertex / edge-insert cursor when hovering handle
         if (_selectedIds.Count == 1 && _imageSource != null)
         {
-            var sel = _annotations.FirstOrDefault(a => _selectedIds.Contains(a.Id));
+            var sel = _annotations.FirstOrDefault(a => !a.IsHidden && _selectedIds.Contains(a.Id));
             if (sel != null && sel.Kind == AnnotationKind.Rect)
             {
                 var handles = GetRectHandles(sel);
@@ -1781,6 +2131,19 @@ public class ImageSurface : FrameworkElement
                     return;
                 }
             }
+            else if (sel != null && sel.Kind is AnnotationKind.Polygon or AnnotationKind.Polyline)
+            {
+                if (_hoveredVertexIndex >= 0)
+                {
+                    Cursor = Cursors.SizeAll;
+                    return;
+                }
+                if (_hoveredEdgeIndex >= 0)
+                {
+                    Cursor = Cursors.Cross;
+                    return;
+                }
+            }
         }
 
         Cursor = Cursors.Arrow;
@@ -1788,14 +2151,14 @@ public class ImageSurface : FrameworkElement
 
     private void UpdateHud()
     {
-        if (_imageSource == null)
+        if (!HasImage)
         {
             PixelHudChanged?.Invoke("W —   H —   X —   Y —");
             return;
         }
 
-        int w = _imageSource.PixelWidth;
-        int h = _imageSource.PixelHeight;
+        int w = _originalWidth;
+        int h = _originalHeight;
 
         if (!_mouseInside)
         {
@@ -1882,13 +2245,13 @@ public class ImageSurface : FrameworkElement
         // Transparent hit-test surface
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
 
-        if (_imageSource == null)
+        if (!HasImage || _imageSource == null)
             return;
 
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        // Draw image
-        var imgRect = new Rect(_offsetX, _offsetY, _imageSource.PixelWidth * _zoom, _imageSource.PixelHeight * _zoom);
+        // Draw downscaled display bitmap stretched into the exact OriginalWidth × OriginalHeight image rect
+        var imgRect = new Rect(_offsetX, _offsetY, _originalWidth * _zoom, _originalHeight * _zoom);
         dc.DrawImage(_imageSource, imgRect);
 
         // Crisp subtle frame around image
@@ -1903,15 +2266,15 @@ public class ImageSurface : FrameworkElement
         if (_showPredictRegion && _predictRegion != null && _predictRegion.IsValid)
             DrawPredictRegion(dc, _predictRegion, dpi);
 
-        // Draw all annotations (unselected first, selected on top)
+        // Draw all visible annotations (unselected first, selected on top)
         foreach (var ann in _annotations)
         {
-            if (!_selectedIds.Contains(ann.Id))
+            if (!ann.IsHidden && !_selectedIds.Contains(ann.Id))
                 DrawAnnotation(dc, ann, isSelected: false, dpi);
         }
         foreach (var ann in _annotations)
         {
-            if (_selectedIds.Contains(ann.Id))
+            if (!ann.IsHidden && _selectedIds.Contains(ann.Id))
                 DrawAnnotation(dc, ann, isSelected: true, dpi);
         }
 
@@ -1935,10 +2298,12 @@ public class ImageSurface : FrameworkElement
     private void DrawAnnotation(DrawingContext dc, AnnotationItem ann, bool isSelected, double dpi)
     {
         Color baseColor = PaletteService.GetColorForClass(ann.ClassId);
-        byte fillAlpha = isSelected ? (byte)64 : (byte)32;
+        Color accentColor = GetThemeAccentColor();
+        bool isMultiSelected = isSelected && _selectedIds.Count > 1;
+        byte fillAlpha = isSelected ? (byte)76 : (byte)32;
         var fillBrush = new SolidColorBrush(Color.FromArgb(fillAlpha, baseColor.R, baseColor.G, baseColor.B));
         var strokeBrush = new SolidColorBrush(baseColor);
-        double strokeThick = isSelected ? 2.4 : 1.7;
+        double strokeThick = isSelected ? 2.6 : 1.7;
 
         var strokePen = new Pen(strokeBrush, strokeThick)
         {
@@ -1951,13 +2316,39 @@ public class ImageSurface : FrameworkElement
             strokePen.DashStyle = new DashStyle(new[] { 5.0, 3.0 }, 0);
         }
 
-        // Contrast halo behind selected shape
-        Pen? haloPen = isSelected
-            ? new Pen(new SolidColorBrush(Color.FromArgb(160, 0, 0, 0)), strokeThick + 2.2) { LineJoin = PenLineJoin.Round }
+        // Outer luminous accent glow + dark contrast halo behind selected shape
+        Pen? glowPen = isSelected
+            ? new Pen(
+                new SolidColorBrush(Color.FromArgb(isMultiSelected ? (byte)115 : (byte)82, accentColor.R, accentColor.G, accentColor.B)),
+                strokeThick + 5.6)
+            {
+                LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            }
             : null;
 
-        // Overlap warning outer dashed amber border
-        Pen? warnPen = ann.OverlapWarning
+        Pen? haloPen = isSelected
+            ? new Pen(new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), strokeThick + 2.4)
+            {
+                LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            }
+            : null;
+
+        // Crisp white dashed overlay on multi-selected shapes so every selected item pops on dark & light images
+        Pen? multiSelectPen = isMultiSelected
+            ? new Pen(new SolidColorBrush(Color.FromArgb(225, 255, 255, 255)), 1.25)
+            {
+                LineJoin = PenLineJoin.Round,
+                DashStyle = new DashStyle(new[] { 5.0, 4.0 }, 0)
+            }
+            : null;
+
+        // Overlap or quality warning outer dashed amber border
+        bool hasWarn = ann.OverlapWarning || !string.IsNullOrEmpty(ann.QualityWarning);
+        Pen? warnPen = hasWarn
             ? new Pen(new SolidColorBrush(Color.FromRgb(255, 193, 7)), 1.8) { DashStyle = DashStyles.Dot }
             : null;
 
@@ -1969,8 +2360,10 @@ public class ImageSurface : FrameworkElement
             {
                 Point tl = ImageToScreen(ann.X, ann.Y);
                 var rect = new Rect(tl.X, tl.Y, Math.Max(1, ann.Width * _zoom), Math.Max(1, ann.Height * _zoom));
+                if (glowPen != null) dc.DrawRectangle(null, glowPen, rect);
                 if (haloPen != null) dc.DrawRectangle(null, haloPen, rect);
                 dc.DrawRectangle(fillBrush, strokePen, rect);
+                if (multiSelectPen != null) dc.DrawRectangle(null, multiSelectPen, rect);
                 if (warnPen != null) dc.DrawRectangle(null, warnPen, Rect.Inflate(rect, 3, 3));
                 tagAnchor = tl;
 
@@ -1987,8 +2380,10 @@ public class ImageSurface : FrameworkElement
                 var obbImgCorners = ann.GetObbCorners();
                 var corners = obbImgCorners.Select(ImageToScreen).ToList();
                 var geo = BuildPolygonGeometry(corners, closed: true);
+                if (glowPen != null) dc.DrawGeometry(null, glowPen, geo);
                 if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
                 dc.DrawGeometry(fillBrush, strokePen, geo);
+                if (multiSelectPen != null) dc.DrawGeometry(null, multiSelectPen, geo);
                 if (warnPen != null) dc.DrawGeometry(null, warnPen, geo);
 
                 // Direction indicator tick on top edge
@@ -2018,16 +2413,17 @@ public class ImageSurface : FrameworkElement
                 if (ann.Points.Count < 2) break;
                 var pts = ann.Points.Select(ImageToScreen).ToList();
                 var geo = BuildPolygonGeometry(pts, closed: true);
+                if (glowPen != null) dc.DrawGeometry(null, glowPen, geo);
                 if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
                 dc.DrawGeometry(fillBrush, strokePen, geo);
+                if (multiSelectPen != null) dc.DrawGeometry(null, multiSelectPen, geo);
                 if (warnPen != null) dc.DrawGeometry(null, warnPen, geo);
 
                 tagAnchor = pts.OrderBy(p => p.Y).First();
 
                 if (isSelected && _selectedIds.Count == 1)
                 {
-                    foreach (var pt in pts)
-                        DrawHandle(dc, pt, baseColor, circle: true);
+                    DrawPolygonEdgeAndVertexHandles(dc, ann, pts, baseColor, closed: true);
                 }
                 break;
             }
@@ -2037,15 +2433,16 @@ public class ImageSurface : FrameworkElement
                 if (ann.Points.Count < 2) break;
                 var pts = ann.Points.Select(ImageToScreen).ToList();
                 var geo = BuildPolygonGeometry(pts, closed: false);
+                if (glowPen != null) dc.DrawGeometry(null, glowPen, geo);
                 if (haloPen != null) dc.DrawGeometry(null, haloPen, geo);
                 dc.DrawGeometry(null, strokePen, geo);
+                if (multiSelectPen != null) dc.DrawGeometry(null, multiSelectPen, geo);
 
                 tagAnchor = pts[0];
 
                 if (isSelected && _selectedIds.Count == 1)
                 {
-                    foreach (var pt in pts)
-                        DrawHandle(dc, pt, baseColor, circle: true);
+                    DrawPolygonEdgeAndVertexHandles(dc, ann, pts, baseColor, closed: false);
                 }
                 break;
             }
@@ -2054,9 +2451,18 @@ public class ImageSurface : FrameworkElement
             {
                 if (ann.Points.Count == 0) break;
                 Point pt = ImageToScreen(ann.Points[0]);
-                double r = isSelected ? 7.0 : 5.5;
+                double r = isSelected ? 7.2 : 5.5;
+                if (isSelected)
+                {
+                    dc.DrawEllipse(
+                        new SolidColorBrush(Color.FromArgb(isMultiSelected ? (byte)110 : (byte)80, accentColor.R, accentColor.G, accentColor.B)),
+                        null,
+                        pt,
+                        r + 5.0,
+                        r + 5.0);
+                }
                 dc.DrawEllipse(fillBrush, haloPen ?? new Pen(Brushes.Black, 2.4), pt, r + 1.5, r + 1.5);
-                dc.DrawEllipse(strokeBrush, new Pen(Brushes.White, 1.6), pt, r, r);
+                dc.DrawEllipse(strokeBrush, new Pen(Brushes.White, isSelected ? 2.0 : 1.6), pt, r, r);
                 tagAnchor = new Point(pt.X + 8, pt.Y - 10);
                 break;
             }
@@ -2075,7 +2481,7 @@ public class ImageSurface : FrameworkElement
             parts.Add("AI");
         if (ann.Reviewed)
             parts.Add("✓");
-        if (ann.OverlapWarning)
+        if (ann.OverlapWarning || !string.IsNullOrEmpty(ann.QualityWarning))
             parts.Add("⚠");
 
         string labelText = string.Join(" · ", parts);
@@ -2100,9 +2506,71 @@ public class ImageSurface : FrameworkElement
         double y = anchor.Y - boxH - 3;
         if (y < 4) y = anchor.Y + 4;
 
-        var bg = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)245 : (byte)215, baseColor.R, baseColor.G, baseColor.B));
-        dc.DrawRoundedRectangle(bg, null, new Rect(x, y, boxW, boxH), 3.5, 3.5);
+        var bg = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)248 : (byte)215, baseColor.R, baseColor.G, baseColor.B));
+        Pen? tagBorder = isSelected ? new Pen(Brushes.White, 1.3) : null;
+        dc.DrawRoundedRectangle(bg, tagBorder, new Rect(x, y, boxW, boxH), 3.5, 3.5);
         dc.DrawText(ft, new Point(x + padX, y + padY));
+    }
+
+    private void DrawPolygonEdgeAndVertexHandles(
+        DrawingContext dc,
+        AnnotationItem ann,
+        List<Point> screenPts,
+        Color baseColor,
+        bool closed)
+    {
+        Color accent = GetThemeAccentColor();
+        var accentBrush = new SolidColorBrush(accent);
+        int count = screenPts.Count;
+        int segCount = closed ? count : count - 1;
+
+        // Highlight hovered edge + preview insertion point
+        if (_activeTool == CanvasTool.Select && _hoveredEdgeIndex >= 0 && _hoveredEdgeIndex < segCount)
+        {
+            Point a = screenPts[_hoveredEdgeIndex];
+            Point b = screenPts[(_hoveredEdgeIndex + 1) % count];
+            var edgeGlow = new Pen(new SolidColorBrush(Color.FromArgb(95, accent.R, accent.G, accent.B)), 7.0)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            var edgeHi = new Pen(accentBrush, 2.8)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            dc.DrawLine(edgeGlow, a, b);
+            dc.DrawLine(edgeHi, a, b);
+
+            // Insert preview circle with "+" mark
+            Point ins = _hoveredEdgeInsertScreenPt;
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(230, accent.R, accent.G, accent.B)),
+                new Pen(Brushes.White, 1.5), ins, 6.0, 6.0);
+            var plusPen = new Pen(Brushes.White, 1.4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            dc.DrawLine(plusPen, new Point(ins.X - 2.8, ins.Y), new Point(ins.X + 2.8, ins.Y));
+            dc.DrawLine(plusPen, new Point(ins.X, ins.Y - 2.8), new Point(ins.X, ins.Y + 2.8));
+        }
+
+        // Draw vertex handles (selected & hovered states distinct)
+        bool isVertexOwner = _selectedVertexAnnotationId == ann.Id;
+        for (int i = 0; i < count; i++)
+        {
+            Point pt = screenPts[i];
+            bool isVertSelected = isVertexOwner && _selectedVertexIndex == i;
+            bool isVertHovered = _activeTool == CanvasTool.Select && _hoveredVertexIndex == i;
+
+            if (isVertSelected || isVertHovered)
+            {
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(80, accent.R, accent.G, accent.B)), null, pt, 9.5, 9.5);
+                dc.DrawEllipse(isVertSelected ? accentBrush : Brushes.White,
+                    new Pen(isVertSelected ? Brushes.White : accentBrush, 2.2),
+                    pt, 5.8, 5.8);
+            }
+            else
+            {
+                DrawHandle(dc, pt, baseColor, circle: true);
+            }
+        }
     }
 
     private static void DrawHandle(DrawingContext dc, Point center, Color color, bool circle = false)
@@ -2146,10 +2614,30 @@ public class ImageSurface : FrameworkElement
         else if (_draftPoints.Count > 0)
         {
             var pts = _draftPoints.Select(ImageToScreen).ToList();
-            var geo = BuildPolygonGeometry(pts, closed: false);
-            dc.DrawGeometry(null, new Pen(strokeBrush, 2.0), geo);
+            bool closingHover = _isHoveringPolygonStart && _activeTool == CanvasTool.Polygon && pts.Count >= 3;
+            Color accentColor = GetThemeAccentColor();
+            var accentBrush = new SolidColorBrush(accentColor);
 
-            if (_mouseInside)
+            if (closingHover)
+            {
+                var closedPreviewGeo = BuildPolygonGeometry(pts, closed: true);
+                dc.DrawGeometry(fillBrush, null, closedPreviewGeo);
+            }
+
+            var geo = BuildPolygonGeometry(pts, closed: false);
+            dc.DrawGeometry(null, new Pen(strokeBrush, 2.0) { LineJoin = PenLineJoin.Round }, geo);
+
+            if (closingHover)
+            {
+                var closePreviewPen = new Pen(accentBrush, 2.2)
+                {
+                    DashStyle = new DashStyle(new[] { 5.0, 3.0 }, 0),
+                    StartLineCap = PenLineCap.Round,
+                    EndLineCap = PenLineCap.Round
+                };
+                dc.DrawLine(closePreviewPen, pts[^1], pts[0]);
+            }
+            else if (_mouseInside)
             {
                 dc.DrawLine(pen, pts[^1], _mouseScreenPos);
                 if (_activeTool == CanvasTool.Polygon && pts.Count >= 2)
@@ -2162,15 +2650,32 @@ public class ImageSurface : FrameworkElement
                 }
             }
 
-            for (int i = 0; i < pts.Count; i++)
+            const double normalRadius = 4.2;
+            var vertexPen = new Pen(strokeBrush, 1.8);
+            for (int i = 1; i < pts.Count; i++)
             {
-                bool isFirst = i == 0 && _activeTool == CanvasTool.Polygon && pts.Count >= 3;
+                dc.DrawEllipse(Brushes.White, vertexPen, pts[i], normalRadius, normalRadius);
+            }
+
+            if (closingHover)
+            {
+                // Luminous close-polygon start marker (~1.85x normal vertex: outer soft glow + accent ring + bright white core)
+                double highlightRadius = normalRadius * 1.85;
+                var outerGlowBrush = new SolidColorBrush(Color.FromArgb(72, accentColor.R, accentColor.G, accentColor.B));
+                var contrastHaloPen = new Pen(new SolidColorBrush(Color.FromArgb(165, 0, 0, 0)), 1.2);
+                dc.DrawEllipse(outerGlowBrush, null, pts[0], highlightRadius + 4.2, highlightRadius + 4.2);
+                dc.DrawEllipse(accentBrush, contrastHaloPen, pts[0], highlightRadius, highlightRadius);
+                dc.DrawEllipse(Brushes.White, null, pts[0], normalRadius, normalRadius);
+            }
+            else
+            {
+                bool canClose = _activeTool == CanvasTool.Polygon && pts.Count >= 3;
                 dc.DrawEllipse(
-                    isFirst ? strokeBrush : Brushes.White,
-                    new Pen(strokeBrush, 1.8),
-                    pts[i],
-                    isFirst ? 6.0 : 4.2,
-                    isFirst ? 6.0 : 4.2);
+                    canClose ? strokeBrush : Brushes.White,
+                    vertexPen,
+                    pts[0],
+                    canClose ? 5.0 : normalRadius,
+                    canClose ? 5.0 : normalRadius);
             }
         }
         else if (_dragMode == DragMode.DrawPen && _penPoints.Count >= 2)
@@ -2267,15 +2772,15 @@ public class ImageSurface : FrameworkElement
 
     private void DrawTileGridOverlay(DrawingContext dc)
     {
-        if (_imageSource == null) return;
+        if (!HasImage) return;
 
-        int rx = 0, ry = 0, rw = _imageSource.PixelWidth, rh = _imageSource.PixelHeight;
+        int rx = 0, ry = 0, rw = _originalWidth, rh = _originalHeight;
         if (_showPredictRegion && _predictRegion != null && _predictRegion.IsValid)
         {
-            rx = Math.Clamp((int)Math.Floor(_predictRegion.X), 0, _imageSource.PixelWidth - 1);
-            ry = Math.Clamp((int)Math.Floor(_predictRegion.Y), 0, _imageSource.PixelHeight - 1);
-            rw = Math.Clamp((int)Math.Ceiling(_predictRegion.Width), 1, _imageSource.PixelWidth - rx);
-            rh = Math.Clamp((int)Math.Ceiling(_predictRegion.Height), 1, _imageSource.PixelHeight - ry);
+            rx = Math.Clamp((int)Math.Floor(_predictRegion.X), 0, _originalWidth - 1);
+            ry = Math.Clamp((int)Math.Floor(_predictRegion.Y), 0, _originalHeight - 1);
+            rw = Math.Clamp((int)Math.Ceiling(_predictRegion.Width), 1, _originalWidth - rx);
+            rh = Math.Clamp((int)Math.Ceiling(_predictRegion.Height), 1, _originalHeight - ry);
         }
 
         int stride = Math.Max(32, (int)Math.Round(_tileSize * (1.0f - _tileOverlap)));
@@ -2284,16 +2789,31 @@ public class ImageSurface : FrameworkElement
             DashStyle = new DashStyle(new[] { 4.0, 4.0 }, 0)
         };
 
-        for (int ty = ry; ty < ry + rh; ty += stride)
+        // Cull tiles to visible viewport bounds + hard draw cap so >50,000px images stay fluid
+        Point visTl = ScreenToImage(new Point(0, 0));
+        Point visBr = ScreenToImage(new Point(ActualWidth, ActualHeight));
+        double visMinX = Math.Max(rx, visTl.X - _tileSize);
+        double visMinY = Math.Max(ry, visTl.Y - _tileSize);
+        double visMaxX = Math.Min(rx + rw, visBr.X + _tileSize);
+        double visMaxY = Math.Min(ry + rh, visBr.Y + _tileSize);
+        if (visMaxX <= visMinX || visMaxY <= visMinY) return;
+
+        int startTy = ry + Math.Max(0, (int)Math.Floor((visMinY - ry) / stride)) * stride;
+        int startTx = rx + Math.Max(0, (int)Math.Floor((visMinX - rx) / stride)) * stride;
+        int drawn = 0;
+        const int maxVisibleTiles = 2500;
+
+        for (int ty = startTy; ty < visMaxY && drawn < maxVisibleTiles; ty += stride)
         {
             int y = Math.Min(ty, Math.Max(ry, ry + rh - _tileSize));
             int h = Math.Min(_tileSize, ry + rh - y);
-            for (int tx = rx; tx < rx + rw; tx += stride)
+            for (int tx = startTx; tx < visMaxX && drawn < maxVisibleTiles; tx += stride)
             {
                 int x = Math.Min(tx, Math.Max(rx, rx + rw - _tileSize));
                 int w = Math.Min(_tileSize, rx + rw - x);
                 Point tl = ImageToScreen(x, y);
                 dc.DrawRectangle(null, tilePen, new Rect(tl.X, tl.Y, w * _zoom, h * _zoom));
+                drawn++;
                 if (x + _tileSize >= rx + rw) break;
             }
             if (y + _tileSize >= ry + rh) break;
